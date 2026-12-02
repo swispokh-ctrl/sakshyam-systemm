@@ -436,14 +436,14 @@ async function doReset(){
 
 async function doSignOut(){await sb.auth.signOut();document.getElementById('app').hidden=true;document.getElementById('auth-screen').hidden=false;}
 
+const _isRecovery=window.location.hash.includes('type=recovery');
 initSupabase();
 sb.auth.onAuthStateChange(async(event,session)=>{
   if(event==='PASSWORD_RECOVERY'){document.getElementById('auth-screen').hidden=true;document.getElementById('reset-screen').hidden=false;}
-  else if(session?.user)await onLogin(session.user);
+  else if(!_isRecovery&&session?.user)await onLogin(session.user);
 });
 sb.auth.getSession().then(({data:{session}})=>{
-  const hash=window.location.hash;
-  if(hash.includes('type=recovery')){document.getElementById('auth-screen').hidden=true;document.getElementById('reset-screen').hidden=false;return;}
+  if(_isRecovery){document.getElementById('auth-screen').hidden=true;document.getElementById('reset-screen').hidden=false;return;}
   if(session?.user)onLogin(session.user);
 });
 
