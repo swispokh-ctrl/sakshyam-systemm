@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+<!DOCTYhPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap">
 <style>
-:root{
+:root{h
   --bg:#F4EFE6;--bg2:#EDE7DC;--surface:#FFFFFF;--surface2:#FAF7F2;
   --border:#DDD5C5;--border2:#E8E0D0;
   --tx:#1C1710;--tx2:#4A4030;--tx3:#7A7060;--tx-inv:#F4EFE6;
@@ -412,7 +412,7 @@ document.getElementById('auth-btn').addEventListener('click',async()=>{
   if(!email||!pass)return showAuthMsg('Please enter email and password.');
   const btn=document.getElementById('auth-btn');
   btn.textContent='Signing in…';btn.disabled=true;
-  initSupabase();
+
   const{error}=await sb.auth.signInWithPassword({email,password:pass});
   if(error){btn.textContent='Sign In';btn.disabled=false;showAuthMsg(error.message);}
 });
