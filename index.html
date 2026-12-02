@@ -1,11 +1,11 @@
-<!DOCTYhPE html>
+h<!DOCTYhPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Sakshyam Furniture</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googhleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap">
 <style>
 :root{h
   --bg:#F4EFE6;--bg2:#EDE7DC;--surface:#FFFFFF;--surface2:#FAF7F2;
@@ -451,7 +451,7 @@ async function onLogin(user){
   try{
     ME.id=user.id;ME.email=user.email;ME.name=user.user_metadata?.full_name||user.email.split('@')[0];
     let ME_admin=false;
-    try{const _ac=new AbortController();const _tid=setTimeout(()=>_ac.abort(),4000);const{data:role,error:roleErr}=await sb.from('user_roles').select('is_admin').eq('user_id',user.id).abortSignal(_ac.signal).maybeSingle();clearTimeout(_tid);if(!roleErr)ME_admin=role?.is_admin||false;}
+    try{const _rq=sb.from('user_roles').select('is_admin').eq('user_id',user.id).maybeSingle();const _tp=new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),4000));const{data:role,error:roleErr}=await Promise.race([_rq,_tp]);if(!roleErr)ME_admin=role?.is_admin||false;}
     catch(re){console.warn('user_roles check skipped:',re.message);}
     ME.admin=ME_admin;
     document.getElementById('auth-screen').hidden=true;document.getElementById('app').hidden=false;
