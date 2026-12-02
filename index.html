@@ -1,4 +1,4 @@
-h<!DOCTYhPE html>
+h<!DOCTYhPE html>hhh
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -52,7 +52,7 @@ h<!DOCTYhPE html>
   --sidebar-border:#281E14;color-scheme:dark;
 }
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{height:100%;overflow:hidden}
+html,body{height:100%;overflow:hidden}[hidden]{display:none!important}
 body{background:var(--bg);color:var(--tx);font:14px/1.5 'Inter',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 /* AUTH */
 #auth-screen{display:flex;align-items:center;justify-content:center;min-height:100vh;background:var(--sidebar-bg);
@@ -470,9 +470,10 @@ async function onLogin(user){
 async function loadAll(){
   const known=['orders','items','materials','purchases','staff','followups','attendance','production','advances','outlets','dispatches','payments','notes'];
   const extra=['expenses','routines','routine_logs','machines'];
-  const promises=known.map(async t=>{const{data}=await sb.from(t).select('*').order('created_at',{ascending:false});D[t]=data||[];});
-  for(const t of extra){promises.push(sb.from(t).select('*').order('created_at',{ascending:false}).then(({data,error})=>{if(!error)D[t]=data||[];else{D[t]=[];console.info(t+' table not set up yet');}}))}
-  if(ME.admin){promises.push(sb.from('staff_pay').select('*').then(({data})=>{D.staff_pay={};(data||[]).forEach(r=>D.staff_pay[r.staff_id]=r);}));}
+  const _tw=q=>Promise.race([q,new Promise(r=>setTimeout(()=>r({data:[]}),8000))]);
+  const promises=known.map(async t=>{const{data}=await _tw(sb.from(t).select('*').order('created_at',{ascending:false}));D[t]=data||[];});
+  for(const t of extra){promises.push(_tw(sb.from(t).select('*').order('created_at',{ascending:false})).then(({data,error})=>{if(!error)D[t]=data||[];else{D[t]=[];console.info(t+' table not set up yet');}}))}
+  if(ME.admin){promises.push(_tw(sb.from('staff_pay').select('*')).then(({data})=>{D.staff_pay={};(data||[]).forEach(r=>D.staff_pay[r.staff_id]=r);}));}
   await Promise.all(promises);
   drawNav();render();
   document.getElementById('live').textContent=new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
