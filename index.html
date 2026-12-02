@@ -451,7 +451,7 @@ async function onLogin(user){
   try{
     ME.id=user.id;ME.email=user.email;ME.name=user.user_metadata?.full_name||user.email.split('@')[0];
     let ME_admin=false;
-    try{const{data:role,error:roleErr}=await sb.from('user_roles').select('is_admin').eq('user_id',user.id).maybeSingle();if(!roleErr)ME_admin=role?.is_admin||false;}
+    try{const _ac=new AbortController();const _tid=setTimeout(()=>_ac.abort(),4000);const{data:role,error:roleErr}=await sb.from('user_roles').select('is_admin').eq('user_id',user.id).abortSignal(_ac.signal).maybeSingle();clearTimeout(_tid);if(!roleErr)ME_admin=role?.is_admin||false;}
     catch(re){console.warn('user_roles check skipped:',re.message);}
     ME.admin=ME_admin;
     document.getElementById('auth-screen').hidden=true;document.getElementById('app').hidden=false;
