@@ -413,7 +413,7 @@ document.getElementById('auth-btn').addEventListener('click',async()=>{
   const btn=document.getElementById('auth-btn');
   btn.textContent='Signing in…';btn.disabled=true;
 
-  const{error}=await sb.auth.signInWithPassword({email,password:pass});
+  const{error}=await _mw(sb.auth.signInWithPassword({email,password:pass}));
   if(error){btn.textContent='Sign In';btn.disabled=false;showAuthMsg(error.message);}
 });
 document.getElementById('auth-email').addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('auth-pass').focus();});
@@ -423,13 +423,13 @@ function showForgot(){
   const email=document.getElementById('auth-email').value.trim();
   if(!email)return showAuthMsg('Enter your email first.');
   if(!sb)initSupabase();
-  sb.auth.resetPasswordForEmail(email,{redirectTo:window.location.href}).then(r=>showAuthMsg(r.error?r.error.message:'Check your email for a reset link.',!r.error));
+  _mw(sb.auth.resetPasswordForEmail(email,{redirectTo:window.location.href})).then(r=>showAuthMsg(r.error?r.error.message:'Check your email for a reset link.',!r.error));
 }
 
 async function doReset(){
   const pass=document.getElementById('new-pass').value;
   if(!pass||pass.length<6)return(document.getElementById('reset-msg').textContent='Min 6 chars.');
-  const{error}=await sb.auth.updateUser({password:pass});
+  const{error}=await _mw(sb.auth.updateUser({password:pass}));
   document.getElementById('reset-msg').textContent=error?error.message:'Password updated!';
   if(!error)setTimeout(()=>{document.getElementById('reset-screen').hidden=true;document.getElementById('auth-screen').hidden=false;},2000);
 }
