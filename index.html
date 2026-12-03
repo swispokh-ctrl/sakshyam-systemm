@@ -471,6 +471,7 @@ async function loadAll(){
   const known=['orders','items','materials','purchases','staff','followups','attendance','production','advances','outlets','dispatches','payments','notes'];
   const extra=['expenses','routines','routine_logs','machines'];
   const _tw=q=>Promise.race([q,new Promise(r=>setTimeout(()=>r({data:[]}),8000))]);
+  const _mw=q=>Promise.race([q,new Promise(r=>setTimeout(()=>r({error:{message:'Request timed out. Check your connection.'},data:null}),8000))]);
   const promises=known.map(async t=>{const{data}=await _tw(sb.from(t).select('*').order('created_at',{ascending:false}));D[t]=data||[];});
   for(const t of extra){promises.push(_tw(sb.from(t).select('*').order('created_at',{ascending:false})).then(({data,error})=>{if(!error)D[t]=data||[];else{D[t]=[];console.info(t+' table not set up yet');}}))}
   if(ME.admin){promises.push(_tw(sb.from('staff_pay').select('*')).then(({data})=>{D.staff_pay={};(data||[]).forEach(r=>D.staff_pay[r.staff_id]=r);}));}
@@ -725,7 +726,7 @@ function viewOrderSheet(id){
 async function saveOrder(id){
   const data={order_no:document.getElementById('f-order_no')?.value.trim()||null,customer_name:document.getElementById('f-customer_name').value.trim(),phone:document.getElementById('f-phone')?.value.trim()||null,items:document.getElementById('f-items')?.value.trim()||null,total_amount:parseFloat(document.getElementById('f-total_amount')?.value)||null,advance_paid:parseFloat(document.getElementById('f-advance_paid')?.value)||null,due_date:document.getElementById('f-due_date')?.value||null,status:document.getElementById('f-status').value,notes:document.getElementById('f-notes')?.value.trim()||null};
   if(!data.customer_name)return toast('Customer name required','err');
-  const{error}=id?await sb.from('orders').update(data).eq('id',id):await sb.from('orders').insert(data);
+  const{error}=id?await _mw(sb.from('orders').update(data).eq('id',id)):await _mw(sb.from('orders').insert(data));
   if(error)return toast(error.message,'err');
   toast(id?'Order updated':'Order created');closeModal();await loadAll();
 }
@@ -743,7 +744,7 @@ function addPaymentForOrder(orderId){
 async function savePaymentForOrder(orderId){
   const data={order_id:orderId,amount:parseFloat(document.getElementById('fp-amount').value)||null,payment_date:document.getElementById('fp-date').value||today(),method:document.getElementById('fp-method').value,note:document.getElementById('fp-note').value.trim()||null,type:'income'};
   if(!data.amount)return toast('Amount required','err');
-  const{error}=await sb.from('payments').insert(data);
+  const{error}=await _mw(sb.from('payments').insert(data));
   if(error)return toast(error.message,'err');
   toast('Payment saved');closeModal();await loadAll();viewOrderSheet(orderId);
 }
@@ -794,7 +795,7 @@ function editItemModal(i){openModal('Edit Item',`<div class="form-grid">
 async function saveItem(id){
   const data={sku:document.getElementById('fi-sku').value.trim()||null,name:document.getElementById('fi-name').value.trim(),category:document.getElementById('fi-category').value.trim()||null,price:parseFloat(document.getElementById('fi-price').value)||null,stock_qty:parseInt(document.getElementById('fi-stock_qty').value)||0,status:document.getElementById('fi-status').value,description:document.getElementById('fi-desc').value.trim()||null};
   if(!data.name)return toast('Name required','err');
-  const{error}=id?await sb.from('items').update(data).eq('id',id):await sb.from('items').insert(data);
+  const{error}=id?await _mw(sb.from('items').update(data).eq('id',id)):await _mw(sb.from('items').insert(data));
   if(error)return toast(error.message,'err');
   toast(id?'Updated':'Added');closeModal();await loadAll();
 }
@@ -848,7 +849,7 @@ function editMaterialModal(m){openModal('Edit Material',`<div class="form-grid">
 async function saveMaterial(id){
   const data={name:document.getElementById('fm-name').value.trim(),unit:document.getElementById('fm-unit').value.trim()||'kg',qty_kg:parseFloat(document.getElementById('fm-qty_kg').value)||null,min_qty:parseFloat(document.getElementById('fm-min_qty').value)||null,last_price:parseFloat(document.getElementById('fm-last_price').value)||null,supplier:document.getElementById('fm-supplier').value.trim()||null};
   if(!data.name)return toast('Name required','err');
-  const{error}=id?await sb.from('materials').update(data).eq('id',id):await sb.from('materials').insert(data);
+  const{error}=id?await _mw(sb.from('materials').update(data).eq('id',id)):await _mw(sb.from('materials').insert(data));
   if(error)return toast(error.message,'err');
   toast(id?'Updated':'Added');closeModal();await loadAll();
 }
@@ -906,7 +907,7 @@ function editPurchaseModal(p){openModal('Edit Purchase',`<div class="form-grid">
 async function savePurchase(id){
   const data={material_name:document.getElementById('fp2-name').value.trim(),purchase_date:document.getElementById('fp2-date').value||today(),qty_kg:parseFloat(document.getElementById('fp2-qty').value)||null,unit:document.getElementById('fp2-unit').value.trim()||'kg',rate_per_unit:parseFloat(document.getElementById('fp2-rate').value)||null,total_amount:parseFloat(document.getElementById('fp2-total').value)||null,supplier:document.getElementById('fp2-supplier').value.trim()||null,status:document.getElementById('fp2-status').value};
   if(!data.material_name)return toast('Material name required','err');
-  const{error}=id?await sb.from('purchases').update(data).eq('id',id):await sb.from('purchases').insert(data);
+  const{error}=id?await _mw(sb.from('purchases').update(data).eq('id',id)):await _mw(sb.from('purchases').insert(data));
   if(error)return toast(error.message,'err');
   toast(id?'Updated':'Saved');closeModal();await loadAll();
 }
@@ -964,7 +965,7 @@ function editStaffModal(s){openModal('Edit Staff',`<div class="form-grid">
 async function saveStaff(id){
   const data={name:document.getElementById('fs-name').value.trim(),role:document.getElementById('fs-role').value.trim()||null,phone:document.getElementById('fs-phone').value.trim()||null,salary:parseFloat(document.getElementById('fs-salary').value)||null,join_date:document.getElementById('fs-join').value||null,status:document.getElementById('fs-status')?.value||'active'};
   if(!data.name)return toast('Name required','err');
-  const{error}=id?await sb.from('staff').update(data).eq('id',id):await sb.from('staff').insert(data);
+  const{error}=id?await _mw(sb.from('staff').update(data).eq('id',id)):await _mw(sb.from('staff').insert(data));
   if(error)return toast(error.message,'err');
   toast(id?'Updated':'Added');closeModal();await loadAll();
 }
@@ -1002,8 +1003,8 @@ function attView(){
 async function toggleAtt(staffId,attId,cur){
   const newStatus=cur==='present'?'absent':'present';
   const data={staff_id:staffId,date:today(),status:newStatus};
-  if(attId){const{error}=await sb.from('attendance').update({status:newStatus}).eq('id',attId);if(error)return toast(error.message,'err');}
-  else{const{error}=await sb.from('attendance').insert(data);if(error)return toast(error.message,'err');}
+  if(attId){const{error}=await _mw(sb.from('attendance').update({status:newStatus}).eq('id',attId));if(error)return toast(error.message,'err');}
+  else{const{error}=await _mw(sb.from('attendance').insert(data));if(error)return toast(error.message,'err');}
   await loadAll();
 }
 
@@ -1011,7 +1012,7 @@ async function markAllPresent(){
   const todayStr=today();const marked=new Set(D.attendance.filter(a=>a.date===todayStr).map(a=>a.staff_id));
   const toMark=D.staff.filter(s=>s.status!=='inactive'&&!marked.has(s.id));
   if(!toMark.length)return toast('All staff already marked');
-  const{error}=await sb.from('attendance').insert(toMark.map(s=>({staff_id:s.id,date:todayStr,status:'present'})));
+  const{error}=await _mw(sb.from('attendance').insert(toMark.map(s=>({staff_id:s.id,date:todayStr,status:'present'})));
   if(error)return toast(error.message,'err');
   toast('All marked present');await loadAll();
 }
@@ -1028,7 +1029,7 @@ function addAttModal(){openModal('Mark Attendance',`<div class="form-grid">
 
 async function saveAtt(){
   const data={staff_id:document.getElementById('fa-staff').value,date:document.getElementById('fa-date').value,status:document.getElementById('fa-status').value,note:document.getElementById('fa-note').value||null};
-  const{error}=await sb.from('attendance').upsert(data,{onConflict:'staff_id,date'});
+  const{error}=await _mw(sb.from('attendance').upsert(data,{onConflict:'staff_id,date'}));
   if(error)return toast(error.message,'err');
   toast('Saved');closeModal();await loadAll();
 }
@@ -1079,7 +1080,7 @@ function editProductionModal(p){openModal('Edit Production',`<div class="form-gr
 async function saveProduction(id){
   const data={item_name:document.getElementById('fprod-item').value.trim(),qty_pcs:parseInt(document.getElementById('fprod-qty').value)||null,assigned_to:document.getElementById('fprod-assigned').value||null,start_date:document.getElementById('fprod-start').value||null,target_date:document.getElementById('fprod-target').value||null,status:document.getElementById('fprod-status').value,notes:document.getElementById('fprod-notes')?.value.trim()||null};
   if(!data.item_name)return toast('Item required','err');
-  const{error}=id?await sb.from('production').update(data).eq('id',id):await sb.from('production').insert(data);
+  const{error}=id?await _mw(sb.from('production').update(data).eq('id',id)):await _mw(sb.from('production').insert(data));
   if(error)return toast(error.message,'err');
   toast(id?'Updated':'Saved');closeModal();await loadAll();
 }
@@ -1155,7 +1156,7 @@ function editOutletModal(o){openModal('Edit Outlet',`<div class="form-grid">
 async function saveOutlet(id){
   const data={name:document.getElementById('fo-name').value.trim(),location:document.getElementById('fo-location').value.trim()||null,manager:document.getElementById('fo-manager').value.trim()||null,phone:document.getElementById('fo-phone').value.trim()||null,status:document.getElementById('fo-status').value};
   if(!data.name)return toast('Name required','err');
-  const{error}=id?await sb.from('outlets').update(data).eq('id',id):await sb.from('outlets').insert(data);
+  const{error}=id?await _mw(sb.from('outlets').update(data).eq('id',id)):await _mw(sb.from('outlets').insert(data));
   if(error)return toast(error.message,'err');
   toast(id?'Updated':'Added');closeModal();await loadAll();
 }
@@ -1205,7 +1206,7 @@ function editDispatchModal(d){openModal('Edit Dispatch',`<div class="form-grid">
 async function saveDispatch(id){
   const data={recipient:document.getElementById('fd-recipient').value.trim(),dispatch_date:document.getElementById('fd-date').value||today(),items:document.getElementById('fd-items').value.trim()||null,vehicle:document.getElementById('fd-vehicle').value.trim()||null,driver:document.getElementById('fd-driver').value.trim()||null,status:document.getElementById('fd-status').value};
   if(!data.recipient)return toast('Recipient required','err');
-  const{error}=id?await sb.from('dispatches').update(data).eq('id',id):await sb.from('dispatches').insert(data);
+  const{error}=id?await _mw(sb.from('dispatches').update(data).eq('id',id)):await _mw(sb.from('dispatches').insert(data));
   if(error)return toast(error.message,'err');
   toast(id?'Updated':'Dispatched');closeModal();await loadAll();
 }
@@ -1248,7 +1249,7 @@ function addPaymentModal(){openModal('Add Payment',`<div class="form-grid">
 async function savePayment(){
   const data={amount:parseFloat(document.getElementById('fpay-amount').value)||null,payment_date:document.getElementById('fpay-date').value||today(),customer_name:document.getElementById('fpay-customer').value.trim()||null,method:document.getElementById('fpay-method').value,note:document.getElementById('fpay-note').value.trim()||null,type:'income'};
   if(!data.amount)return toast('Amount required','err');
-  const{error}=await sb.from('payments').insert(data);
+  const{error}=await _mw(sb.from('payments').insert(data));
   if(error)return toast(error.message,'err');
   toast('Saved');closeModal();await loadAll();
 }
@@ -1290,14 +1291,14 @@ function editFollowupModal(f){openModal('Edit Follow-up',`<div class="form-grid"
 async function saveFollowup(id){
   const data={customer_name:document.getElementById('ffu-customer').value.trim(),due_date:document.getElementById('ffu-due').value||null,note:document.getElementById('ffu-note').value.trim()||null,done:false};
   if(!data.customer_name)return toast('Customer required','err');
-  const{error}=id?await sb.from('followups').update(data).eq('id',id):await sb.from('followups').insert(data);
+  const{error}=id?await _mw(sb.from('followups').update(data).eq('id',id)):await _mw(sb.from('followups').insert(data));
   if(error)return toast(error.message,'err');
   toast(id?'Updated':'Added');closeModal();await loadAll();
 }
 
 async function toggleFollowup(id){
   const f=D.followups.find(x=>x.id===id);if(!f)return;
-  const{error}=await sb.from('followups').update({done:!f.done}).eq('id',id);
+  const{error}=await _mw(sb.from('followups').update({done:!f.done}).eq('id',id));
   if(error)return toast(error.message,'err');
   await loadAll();
 }
@@ -1328,7 +1329,7 @@ function editNoteModal(n){openModal('Edit Note',`
 
 async function saveNote(id){
   const data={title:document.getElementById('fn-title').value.trim()||'Note',body:document.getElementById('fn-body').value.trim()};
-  const{error}=id?await sb.from('notes').update(data).eq('id',id):await sb.from('notes').insert(data);
+  const{error}=id?await _mw(sb.from('notes').update(data).eq('id',id)):await _mw(sb.from('notes').insert(data));
   if(error)return toast(error.message,'err');
   toast(id?'Updated':'Saved');closeModal();await loadAll();
 }
@@ -1367,7 +1368,7 @@ function addAdvanceModal(){openModal('Add Advance',`<div class="form-grid">
 async function saveAdvance(){
   const data={staff_id:document.getElementById('fadv-staff').value,amount:parseFloat(document.getElementById('fadv-amount').value)||null,date:document.getElementById('fadv-date').value||today(),reason:document.getElementById('fadv-reason').value.trim()||null,status:document.getElementById('fadv-status').value};
   if(!data.amount)return toast('Amount required','err');
-  const{error}=await sb.from('advances').insert(data);
+  const{error}=await _mw(sb.from('advances').insert(data));
   if(error)return toast(error.message,'err');
   toast('Recorded');closeModal();await loadAll();
 }
@@ -1443,7 +1444,7 @@ function addExpenseForOutlet(id,name){closeSheet();setTimeout(()=>addExpenseModa
 async function saveExpense(id){
   const data={amount:parseFloat(document.getElementById('fexp-amount').value)||null,date:document.getElementById('fexp-date').value||today(),category:document.getElementById('fexp-cat').value,location_type:document.getElementById('fexp-loctype').value,location_name:document.getElementById('fexp-locname').value.trim()||null,paid_by:document.getElementById('fexp-paid').value.trim()||null,description:document.getElementById('fexp-desc').value.trim()||null};
   if(!data.amount)return toast('Amount required','err');
-  const{error}=id?await sb.from('expenses').update(data).eq('id',id):await sb.from('expenses').insert(data);
+  const{error}=id?await _mw(sb.from('expenses').update(data).eq('id',id)):await _mw(sb.from('expenses').insert(data));
   if(error)return toast(error.message,'err');
   toast(id?'Updated':'Saved');closeModal();await loadAll();
 }
@@ -1531,7 +1532,7 @@ function editRoutineModal(r){openModal('Edit Routine',`<div class="form-grid">
 async function saveRoutine(id){
   const data={title:document.getElementById('fr-title').value.trim(),category:document.getElementById('fr-cat').value.trim()||null,frequency:document.getElementById('fr-freq').value,days_of_week:document.getElementById('fr-days').value.trim()||null,time_of_day:document.getElementById('fr-time').value||null,date:document.getElementById('fr-date').value||null,priority:document.getElementById('fr-priority').value,assigned_to:document.getElementById('fr-assigned').value.trim()||null,description:document.getElementById('fr-desc').value.trim()||null};
   if(!data.title)return toast('Title required','err');
-  const{error}=id?await sb.from('routines').update(data).eq('id',id):await sb.from('routines').insert(data);
+  const{error}=id?await _mw(sb.from('routines').update(data).eq('id',id)):await _mw(sb.from('routines').insert(data));
   if(error)return toast(error.message,'err');
   toast(id?'Updated':'Added');closeModal();await loadAll();
 }
@@ -1540,10 +1541,10 @@ async function toggleRoutineLog(routineId,date,isDone){
   const existing=D.routine_logs.find(l=>l.routine_id===routineId&&l.date===date);
   const completed=isDone==='true'||isDone===true?false:true;
   if(existing){
-    const{error}=await sb.from('routine_logs').update({completed}).eq('id',existing.id);
+    const{error}=await _mw(sb.from('routine_logs').update({completed}).eq('id',existing.id));
     if(error){D.routine_logs=D.routine_logs.map(l=>l.id===existing.id?{...l,completed}:l);render();return;}
   }else{
-    const{error,data}=await sb.from('routine_logs').insert({routine_id:routineId,date,completed}).select();
+    const{error,data}=await _mw(sb.from('routine_logs').insert({routine_id:routineId,date,completed}).select());
     if(error){D.routine_logs.push({id:'local_'+Date.now(),routine_id:routineId,date,completed});render();return;}
   }
   await loadAll();
@@ -1552,7 +1553,7 @@ async function toggleRoutineLog(routineId,date,isDone){
 async function resetDayRoutines(){
   const todayStr=today();const logs=D.routine_logs.filter(l=>l.date===todayStr&&l.completed);
   if(!logs.length)return toast('Nothing to reset');
-  for(const log of logs)await sb.from('routine_logs').update({completed:false}).eq('id',log.id);
+  for(const log of logs)await _mw(sb.from('routine_logs').update({completed:false}).eq('id',log.id));
   toast('Day reset');await loadAll();
 }
 
@@ -1617,7 +1618,7 @@ function editMachineModal(m){openModal('Edit Machine',`<div class="form-grid">
 async function saveMachine(id){
   const data={name:document.getElementById('fmach-name').value.trim(),type:document.getElementById('fmach-type').value.trim()||null,model:document.getElementById('fmach-model').value.trim()||null,purchase_date:document.getElementById('fmach-pdate').value||null,last_service:document.getElementById('fmach-ldate').value||null,next_service:document.getElementById('fmach-ndate').value||null,status:document.getElementById('fmach-status').value,service_interval_days:parseInt(document.getElementById('fmach-interval').value)||null,notes:document.getElementById('fmach-notes').value.trim()||null};
   if(!data.name)return toast('Name required','err');
-  const{error}=id?await sb.from('machines').update(data).eq('id',id):await sb.from('machines').insert(data);
+  const{error}=id?await _mw(sb.from('machines').update(data).eq('id',id)):await _mw(sb.from('machines').insert(data));
   if(error)return toast(error.message,'err');
   toast(id?'Updated':'Added');closeModal();await loadAll();
 }
@@ -1626,7 +1627,7 @@ async function serviceMachineNow(id){
   const m=D.machines.find(x=>x.id===id);if(!m)return;
   const todayStr=today();const interval=m.service_interval_days||90;
   const nextDate=new Date(Date.now()+interval*864e5).toISOString().slice(0,10);
-  const{error}=await sb.from('machines').update({last_service:todayStr,next_service:nextDate,status:'active'}).eq('id',id);
+  const{error}=await _mw(sb.from('machines').update({last_service:todayStr,next_service:nextDate,status:'active'}).eq('id',id);
   if(error)return toast(error.message,'err');
   toast('Service recorded! Next: '+nextDate);closeModal();await loadAll();
 }
@@ -1692,7 +1693,7 @@ function teamView(){
 // ===== DELETE =====
 async function deleteRecord(table,id){
   if(!confirm('Delete this record? Cannot be undone.'))return;
-  const{error}=await sb.from(table).delete().eq('id',id);
+  const{error}=await _mw(sb.from(table).delete().eq('id',id));
   if(error)return toast(error.message,'err');
   toast('Deleted');closeModal();await loadAll();
 }
