@@ -491,15 +491,22 @@ async function onLogin(user){
 async function loadAll(){
   const known=['orders','items','materials','purchases','staff','followups','attendance','production','advances','outlets','dispatches','payments','notes'];
   const extra=['expenses','routines','routine_logs','machines'];
-  const _tw=q=>Promise.race([q,new Promise(r=>setTimeout(()=>r({data:[]}),8000))]);
-  const _mw=q=>Promise.race([q,new Promise(r=>setTimeout(()=>r({error:{message:'Request timed out. Check your connection.'},data:null}),8000))]);
-  const promises=known.map(async t=>{const{data}=await _tw(sb.from(t).select('*').order('created_at',{ascending:false}));D[t]=data||[];});
-  for(const t of extra){promises.push(_tw(sb.from(t).select('*').order('created_at',{ascending:false})).then(({data,error})=>{if(!error)D[t]=data||[];else{D[t]=[];console.info(t+' table not set up yet');}}))}
-  if(ME.admin){promises.push(_tw(sb.from('staff_pay').select('*')).then(({data})=>{D.staff_pay={};(data||[]).forEach(r=>D.staff_pay[r.staff_id]=r);}));}
+  const failures=[];
+  const _tw=q=>Promise.race([q,new Promise(r=>setTimeout(()=>r({error:{message:'Request timed out. Check your connection.'},data:null}),8000))]);
+  const promises=known.map(async t=>{
+    try{
+      const{data,error}=await _tw(sb.from(t).select('*').order('created_at',{ascending:false}));
+      if(error){D[t]=[];failures.push(t+': '+error.message);return;}
+      D[t]=data||[];
+    }catch(e){D[t]=[];failures.push(t+': '+(e.message||'Request failed'));}
+  });
+  for(const t of extra){promises.push(_tw(sb.from(t).select('*').order('created_at',{ascending:false})).then(({data,error})=>{if(!error)D[t]=data||[];else{D[t]=[];console.info(t+' table not available: '+error.message);}}).catch(e=>{D[t]=[];console.warn(t+' load failed:',e.message);}));}
+  if(ME.admin){promises.push(_tw(sb.from('staff_pay').select('*')).then(({data,error})=>{D.staff_pay={};if(error){failures.push('staff_pay: '+error.message);return;}(data||[]).forEach(r=>D.staff_pay[r.staff_id]=r);}).catch(e=>{failures.push('staff_pay: '+(e.message||'Request failed'));}));}
   await Promise.all(promises);
   drawNav();render();
   document.getElementById('live').textContent=new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
   document.getElementById('live-dot').className='live-dot on';
+  if(failures.length)toast('Some data could not be loaded: '+failures.slice(0,3).join(' · ')+(failures.length>3?' · and '+(failures.length-3)+' more':''),'err');
 }
 
 function subscribeAll(){
