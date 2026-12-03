@@ -345,6 +345,9 @@ const D={};
 TABLES.forEach(t=>D[t]=[]);
 D.staff_pay={};
 const ME={id:null,email:'',name:'',admin:false};
+let _loginInFlight=false;
+let _loggedInUserId=null;
+let _liveChannel=null;
 let view='home';
 let lang=localStorage.getItem('sf_lang')||'EN';
 
@@ -413,8 +416,14 @@ document.getElementById('auth-btn').addEventListener('click',async()=>{
   const btn=document.getElementById('auth-btn');
   btn.textContent='Signing in…';btn.disabled=true;
 
-  const{error}=await sb.auth.signInWithPassword({email,password:pass});
-  if(error){btn.textContent='Sign In';btn.disabled=false;showAuthMsg(error.message);}
+  try{
+    const{error}=await sb.auth.signInWithPassword({email,password:pass});
+    if(error)showAuthMsg(error.message);
+  }catch(e){
+    showAuthMsg(e.message||'Unable to sign in. Check your connection.');
+  }finally{
+    btn.textContent='Sign In';btn.disabled=false;
+  }
 });
 document.getElementById('auth-email').addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('auth-pass').focus();});
 document.getElementById('auth-pass').addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('auth-btn').click();});
@@ -434,7 +443,12 @@ async function doReset(){
   if(!error)setTimeout(()=>{document.getElementById('reset-screen').hidden=true;document.getElementById('auth-screen').hidden=false;},2000);
 }
 
-async function doSignOut(){await sb.auth.signOut();document.getElementById('app').hidden=true;document.getElementById('auth-screen').hidden=false;}
+async function doSignOut(){
+  await sb.auth.signOut();
+  if(_liveChannel){await sb.removeChannel(_liveChannel);_liveChannel=null;}
+  _loggedInUserId=null;ME.id=null;ME.admin=false;
+  document.getElementById('app').hidden=true;document.getElementById('auth-screen').hidden=false;
+}
 
 const _isRecovery=window.location.hash.includes('type=recovery');
 initSupabase();
@@ -448,6 +462,10 @@ sb.auth.getSession().then(({data:{session}})=>{
 });
 
 async function onLogin(user){
+  if(!user?.id)return;
+  if(_loginInFlight&&ME.id===user.id)return;
+  if(_loggedInUserId===user.id)return;
+  _loginInFlight=true;
   try{
     ME.id=user.id;ME.email=user.email;ME.name=user.user_metadata?.full_name||user.email.split('@')[0];
     let ME_admin=false;
@@ -459,11 +477,14 @@ async function onLogin(user){
     document.getElementById('avatar-initials').textContent=initials;
     document.getElementById('upill').textContent=ME.name;
     document.getElementById('user-role').textContent=ME.admin?'👑 Admin':'👤 Staff';
-    drawNav();render();await loadAll();subscribeAll();
+    drawNav();render();await loadAll();subscribeAll();_loggedInUserId=user.id;
   }catch(e){
     console.error('onLogin error:',e);document.getElementById('auth-screen').hidden=false;document.getElementById('app').hidden=true;
     const btn=document.getElementById('auth-btn');btn.textContent='Sign In';btn.disabled=false;
     showAuthMsg('Signed in but app failed to load: '+e.message);
+    _loggedInUserId=null;
+  }finally{
+    _loginInFlight=false;
   }
 }
 
@@ -482,7 +503,9 @@ async function loadAll(){
 }
 
 function subscribeAll(){
+  if(_liveChannel)return;
   const ch=sb.channel('sakshyam-live-v3');
+  _liveChannel=ch;
   TABLES.forEach(t=>ch.on('postgres_changes',{event:'*',schema:'public',table:t},p=>handleRT(t,p)));
   ch.subscribe(s=>{
     document.getElementById('live').textContent=s==='SUBSCRIBED'?new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'Reconnecting…';
