@@ -117,3 +117,26 @@ Minimum complete workflows:
 - Run a real HTML/JavaScript syntax check, browser smoke test, and workflow tests before further functional claims.
 - Production database records and schema were not changed in this source-code repair commit.
 - `main` remains untouched.
+
+
+## Repair progress — 2026-12-03 (continued)
+
+### JavaScript syntax and authentication hardening
+- Commit `d33b8284cb75b3a4f24503333186b354b494382f`: corrected the missing closing parenthesis in `markAllPresent()` (bulk attendance action).
+- Commit `cf68024cbcb922cf6a0179c3f373394cc22fc752`: added a same-user login initialization guard, prevented duplicate Realtime channel creation, cleaned up the Realtime channel on explicit sign-out, and added try/catch/finally handling to the sign-in button so it is re-enabled after thrown errors.
+- Re-fetched the current branch source and compiled the complete inline JavaScript with the JavaScript engine: **PASS**. This is a syntax check only; browser and end-to-end tests remain outstanding.
+
+### Current Supabase security review (read-only)
+- Security advisor still reports mutable search paths on `next_sf_id()`, `set_updated_at()`, and `is_admin_user()`.
+- `is_admin_user()` and `next_sf_id()` are SECURITY DEFINER and executable by anon/authenticated roles according to the advisor. `team_directory(uuid)` is SECURITY DEFINER and executable by authenticated users; it does set a search_path and checks company membership in its body.
+- The legacy `auth_all` policies on 13 legacy tables use `USING (true)` and `WITH CHECK (true)`. Other legacy read/write policies on many of those tables also use unconditional true predicates, so simply dropping `auth_all` would not secure them.
+- `user_roles.users_own_row` is an ALL policy with `USING (user_id = auth.uid())` and `WITH CHECK (user_id = auth.uid())`. Because it permits users to update their own row, the `is_admin` field may be self-modifiable unless constrained elsewhere. This needs a carefully designed owner-only write policy.
+- The security advisor also reports leaked-password protection disabled.
+- No security policies, grants, functions, Auth settings, or business records were changed during this review. Do not apply blanket policy drops: legacy tables do not yet have a verified company-scoped replacement policy set, and changing access prematurely could lock out legitimate users or leave data exposed.
+
+### Next actions
+1. Inspect the full legacy-to-modern table mapping and company_id coverage.
+2. Design and test a safe replacement RLS policy set before applying it.
+3. Review function grants and set safe search_path values through a migration after confirming all callers.
+4. Review Auth leaked-password protection setting with owner approval.
+5. Run browser smoke tests and verify login, sign-out, attendance, CRUD, and Realtime workflows.
