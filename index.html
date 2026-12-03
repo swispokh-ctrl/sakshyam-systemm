@@ -1012,7 +1012,7 @@ async function markAllPresent(){
   const todayStr=today();const marked=new Set(D.attendance.filter(a=>a.date===todayStr).map(a=>a.staff_id));
   const toMark=D.staff.filter(s=>s.status!=='inactive'&&!marked.has(s.id));
   if(!toMark.length)return toast('All staff already marked');
-  const{error}=await _mw(sb.from('attendance').insert(toMark.map(s=>({staff_id:s.id,date:todayStr,status:'present'})));
+  const{error}=await _mw(sb.from('attendance').insert(toMark.map(s=>({staff_id:s.id,date:todayStr,status:'present'}))));
   if(error)return toast(error.message,'err');
   toast('All marked present');await loadAll();
 }
