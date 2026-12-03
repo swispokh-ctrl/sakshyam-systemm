@@ -98,3 +98,22 @@ Minimum complete workflows:
 4. Bootstrap verified owner membership (already done for the existing account) and design safe invitation-based membership onboarding for Safal.
 5. Resolve RLS privilege escalation and broad legacy policies before inviting staff or exposing payroll/finance.
 6. Build the frontend against the modern company-scoped schema in safe vertical slices, with end-to-end tests and no data loss.
+
+
+## Repair progress — 2026-12-03
+
+### Source changes committed
+- Commit: `e30f7aa388a2f1aa607bfa492d4cbed4f88604f9`
+- Branch: `repair/system-recovery`
+- Corrected malformed document prefix to a valid HTML doctype.
+- Corrected the Google Fonts stylesheet hostname.
+- Removed the stray character after the opening `:root{` CSS selector.
+- Closed the missing parenthesis in `serviceMachineNow()`.
+- Verified the updated branch head and re-fetched the opening source lines from GitHub.
+
+### Verification still required
+- These are targeted source corrections, not a completed repair.
+- The earlier parser check found another JavaScript syntax error after the machine-service expression was corrected. Isolate and fix that before claiming the application script parses.
+- Run a real HTML/JavaScript syntax check, browser smoke test, and workflow tests before further functional claims.
+- Production database records and schema were not changed in this source-code repair commit.
+- `main` remains untouched.
