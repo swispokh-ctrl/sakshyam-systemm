@@ -1,13 +1,13 @@
-h<!DOCTYhPE html>hhh
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Sakshyam Furniture</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googhleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap">
 <style>
-:root{h
+:root{
   --bg:#F4EFE6;--bg2:#EDE7DC;--surface:#FFFFFF;--surface2:#FAF7F2;
   --border:#DDD5C5;--border2:#E8E0D0;
   --tx:#1C1710;--tx2:#4A4030;--tx3:#7A7060;--tx-inv:#F4EFE6;
@@ -1627,7 +1627,7 @@ async function serviceMachineNow(id){
   const m=D.machines.find(x=>x.id===id);if(!m)return;
   const todayStr=today();const interval=m.service_interval_days||90;
   const nextDate=new Date(Date.now()+interval*864e5).toISOString().slice(0,10);
-  const{error}=await _mw(sb.from('machines').update({last_service:todayStr,next_service:nextDate,status:'active'}).eq('id',id);
+  const{error}=await _mw(sb.from('machines').update({last_service:todayStr,next_service:nextDate,status:'active'}).eq('id',id));
   if(error)return toast(error.message,'err');
   toast('Service recorded! Next: '+nextDate);closeModal();await loadAll();
 }
