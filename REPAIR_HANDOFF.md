@@ -140,3 +140,8 @@ Minimum complete workflows:
 3. Review function grants and set safe search_path values through a migration after confirming all callers.
 4. Review Auth leaked-password protection setting with owner approval.
 5. Run browser smoke tests and verify login, sign-out, attendance, CRUD, and Realtime workflows.
+
+
+### Data loader error visibility
+- Commit `77ee77f4b0678d57cc9eea5142004de155853a3e`: changed the legacy bulk loader to distinguish query failures/timeouts from valid empty datasets, collect core-table failures, and show a concise error toast while keeping optional table failures in diagnostics.
+- Full inline JavaScript compilation passed immediately before commit. Browser verification is still required.

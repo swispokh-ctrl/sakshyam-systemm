@@ -49,3 +49,5 @@ No production business records were modified or deleted during the code repair a
 ## Branch safety
 
 All source changes are on `repair/system-recovery`. The `main` branch has not been modified.
+
+- Changed the legacy bulk loader to surface failed core-table queries and timeouts instead of silently treating them as empty data.

@@ -22,3 +22,8 @@
 - No production business records modified or deleted.
 - No database migrations or policy changes applied.
 - No changes to main.
+
+
+### Data loader error visibility
+- `77ee77f` — changed core legacy table loading to report query failures/timeouts instead of silently treating them as empty data; optional-table failures remain diagnostic.
+- Complete inline JavaScript compilation passed before commit.
