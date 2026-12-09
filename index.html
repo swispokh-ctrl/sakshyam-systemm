@@ -336,6 +336,8 @@ let sb=null;
   }catch(e){console.warn('clearStaleAuth skipped:',e&&e.name);}
 })();
 
+// 8s timeout for Supabase WRITE calls: resolves {error,data:null} instead of hanging
+const _mw=q=>Promise.race([q,new Promise(r=>setTimeout(()=>r({error:{message:'Request timed out. Check your connection.'},data:null}),8000))]);
 function initSupabase(){
   sb=window.supabase.createClient(SB_URL,SB_KEY,{realtime:{params:{eventsPerSecond:10}}});
 }
@@ -413,8 +415,12 @@ document.getElementById('auth-btn').addEventListener('click',async()=>{
   const btn=document.getElementById('auth-btn');
   btn.textContent='Signing in…';btn.disabled=true;
 
-  const{error}=await _mw(sb.auth.signInWithPassword({email,password:pass}));
-  if(error){btn.textContent='Sign In';btn.disabled=false;showAuthMsg(error.message);}
+  try{
+    const{error}=await _mw(sb.auth.signInWithPassword({email,password:pass}));
+    if(error){btn.textContent='Sign In';btn.disabled=false;showAuthMsg(error.message);}
+  }catch(e){
+    console.error('sign-in failed:',e&&e.name);btn.textContent='Sign In';btn.disabled=false;showAuthMsg('Sign-in failed: '+(e&&e.message||'unexpected error'));
+  }
 });
 document.getElementById('auth-email').addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('auth-pass').focus();});
 document.getElementById('auth-pass').addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('auth-btn').click();});
@@ -471,7 +477,6 @@ async function loadAll(){
   const known=['orders','items','materials','purchases','staff','followups','attendance','production','advances','outlets','dispatches','payments','notes'];
   const extra=['expenses','routines','routine_logs','machines'];
   const _tw=q=>Promise.race([q,new Promise(r=>setTimeout(()=>r({data:[]}),8000))]);
-  const _mw=q=>Promise.race([q,new Promise(r=>setTimeout(()=>r({error:{message:'Request timed out. Check your connection.'},data:null}),8000))]);
   const promises=known.map(async t=>{const{data}=await _tw(sb.from(t).select('*').order('created_at',{ascending:false}));D[t]=data||[];});
   for(const t of extra){promises.push(_tw(sb.from(t).select('*').order('created_at',{ascending:false})).then(({data,error})=>{if(!error)D[t]=data||[];else{D[t]=[];console.info(t+' table not set up yet');}}))}
   if(ME.admin){promises.push(_tw(sb.from('staff_pay').select('*')).then(({data})=>{D.staff_pay={};(data||[]).forEach(r=>D.staff_pay[r.staff_id]=r);}));}
