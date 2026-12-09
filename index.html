@@ -1012,7 +1012,7 @@ async function markAllPresent(){
   const todayStr=today();const marked=new Set(D.attendance.filter(a=>a.date===todayStr).map(a=>a.staff_id));
   const toMark=D.staff.filter(s=>s.status!=='inactive'&&!marked.has(s.id));
   if(!toMark.length)return toast('All staff already marked');
-  const{error}=await _mw(sb.from('attendance').insert(toMark.map(s=>({staff_id:s.id,date:todayStr,status:'present'})));
+  const{error}=await _mw(sb.from('attendance').insert(toMark.map(s=>({staff_id:s.id,date:todayStr,status:'present'}))));
   if(error)return toast(error.message,'err');
   toast('All marked present');await loadAll();
 }
@@ -1627,7 +1627,7 @@ async function serviceMachineNow(id){
   const m=D.machines.find(x=>x.id===id);if(!m)return;
   const todayStr=today();const interval=m.service_interval_days||90;
   const nextDate=new Date(Date.now()+interval*864e5).toISOString().slice(0,10);
-  const{error}=await _mw(sb.from('machines').update({last_service:todayStr,next_service:nextDate,status:'active'}).eq('id',id);
+  const{error}=await _mw(sb.from('machines').update({last_service:todayStr,next_service:nextDate,status:'active'}).eq('id',id));
   if(error)return toast(error.message,'err');
   toast('Service recorded! Next: '+nextDate);closeModal();await loadAll();
 }
