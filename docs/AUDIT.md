@@ -1,8 +1,8 @@
 # Sakshyam Factory Management - Audit & Implementation Log
-Repo swispokh-ctrl/sakshyam-systemm (main). Supabase project tkpsrzlzgphnkvppkdke. Updated 2026-12-10.
+Repo swispokh-ctrl/sakshyam-systemm (review branch: review/audit-stage2-20261210). Supabase project tkpsrzlzgphnkvppkdke. Updated 2026-12-10.
 
 ## Recovery status
-- Login stuck on "Signing in..." : ROOT CAUSE `_mw` declared inside loadAll() only -> ReferenceError. Fixed 5fca31a (live). Live login verified (session swispokh@gmail.com, Admin badge). Console/network capture: no errors seen.
+- Login stuck on "Signing in..." : ROOT CAUSE `_mw` declared inside loadAll() only -> ReferenceError. Fixed 5fca31a (live). Live email-and-password login verified using a Gmail address (not Google OAuth). Console/network capture: no errors seen.
 - Also fixed: corrupted DOCTYPE, 2 missing `)` (script did not parse on live), escHtml/esc hardening, toast textContent, button reset after login.
 
 ## Issue register (severity / where / cause / fix / verification)
@@ -14,7 +14,7 @@ Repo swispokh-ctrl/sakshyam-systemm (main). Supabase project tkpsrzlzgphnkvppkdk
 | 4 | HIGH | function next_sf_id | SECURITY DEFINER, executable by anon, increments _meta counter -> unauthenticated tampering. | REVOKE EXECUTE FROM anon, public; fixed search_path | anon rpc call returns 401/permission denied |
 | 5 | MED | functions | is_admin_user & next_sf_id have mutable search_path; is_admin_user anon-callable. | ALTER FUNCTION ... SET search_path = public; revoke anon | advisor re-run |
 | 6 | MED | ERP-schema tables | attendance, materials, payments, expenses use a different company_id/NOT NULL schema than app (company_id, employee_id required). | decide with #1; app has no company concept | per-module save test |
-| 7 | MED | Auth | leaked-password protection off (dashboard setting). Login form is email+password only while user reports Google sign-in. | enable HIBP check; clarify/ add Google OAuth if wanted | settings check |
+| 7 | MED | Auth | leaked-password protection off (dashboard setting). Login is email+password using a Gmail address; Google OAuth is not used or requested. | review leaked-password protection setting; no OAuth change needed | settings check |
 | 8 | MED | XSS | esc() applied to text fields (8ece508). 536 template interpolations NOT hand-reviewed. | full review pass; add lint rule | outstanding |
 | 9 | LOW | app | modules routines/machines/calendar depend on missing tables; loadAll swallows errors ("table not set up yet"). | covered by #1 | - |
 | 10 | LOW | process | no automated tests/CI; single 1.7k-line HTML file. | add syntax check + smoke test script | - |
