@@ -474,17 +474,63 @@ async function onLogin(user){
   }
 }
 
+// ===== LOAD STATE: success-empty vs. error vs. timeout vs. permission =====
+const LOAD_ERR={};   // table -> {kind:'timeout'|'permission'|'schema'|'other', code}
+const LOAD_OK={};    // table -> true once loaded successfully at least once (data in D[t] is real)
+const MODULE_NAMES={orders:'Orders',items:'Items',materials:'Materials',purchases:'Purchases',staff:'Staff',followups:'Follow-ups',attendance:'Attendance',production:'Production',advances:'Advances',outlets:'Outlets',dispatches:'Dispatches',payments:'Payments',notes:'Notes',expenses:'Expenses',routines:'Routines',routine_logs:'Routine logs',machines:'Machines',staff_pay:'Staff pay'};
+const ERR_TEXT={timeout:'The request took too long. Check your connection and try again.',permission:'You do not have permission to view this data.',schema:'This module is not fully set up in the database yet. Contact the administrator.',other:'Could not load this data. Please try again.'};
+function classifyLoadError(err){
+  if(err&&err.timedOut)return 'timeout';
+  const code=String(err&&err.code||''),msg=String(err&&err.message||'').toLowerCase(),st=err&&err.status;
+  if(code==='42501'||st===401||st===403||msg.includes('permission denied')||msg.includes('row-level security')||msg.includes('jwt'))return 'permission';
+  if(['42P01','42703','PGRST200','PGRST204','PGRST205'].includes(code)||msg.includes('does not exist')||msg.includes('schema cache')||msg.includes('could not find'))return 'schema';
+  return 'other';
+}
+// Read wrapper: never throws, never fakes an empty result. Resolves {data,error}; error.timedOut set on timeout.
+const _tr=q=>Promise.race([
+  Promise.resolve(q).then(r=>r||{data:null,error:{message:'no response'}},e=>({data:null,error:{message:String(e&&e.message||e)}})),
+  new Promise(r=>setTimeout(()=>r({data:null,error:{message:'timeout',timedOut:true}}),8000))
+]);
+function noteLoad(t,res){
+  if(res.error){
+    const kind=classifyLoadError(res.error);
+    LOAD_ERR[t]={kind,code:String(res.error.code||'')};
+    console.warn('load failed:',t,kind,LOAD_ERR[t].code); // no message/SQL logged
+    return false; // keep any previously loaded data in D[t]
+  }
+  delete LOAD_ERR[t];LOAD_OK[t]=true;return true;
+}
+function loadErrorBanner(tables){
+  const bad=tables.filter(t=>LOAD_ERR[t]);if(!bad.length)return '';
+  const kinds=[...new Set(bad.map(t=>LOAD_ERR[t].kind))];
+  const stale=bad.some(t=>LOAD_OK[t]);
+  return `<div class="card" role="alert" style="border:1px solid #c0392b;margin-bottom:12px;padding:12px">
+    <b>⚠ ${bad.map(t=>esc(MODULE_NAMES[t]||t)).join(', ')}: not loaded</b>
+    <div style="margin-top:4px">${kinds.map(k=>esc(ERR_TEXT[k])).join(' ')}${stale?' Showing the last data that loaded successfully, which may be out of date.':''}</div>
+    <div class="mt12"><button class="btn btn-sm" onclick="loadAll()">Retry</button></div></div>`;
+}
+function viewTables(v){
+  if(['home','team','calendar'].includes(v))return Object.keys(LOAD_ERR);
+  if(v==='attendance')return ['attendance','staff'];
+  return [v];
+}
 async function loadAll(){
   const known=['orders','items','materials','purchases','staff','followups','attendance','production','advances','outlets','dispatches','payments','notes'];
   const extra=['expenses','routines','routine_logs','machines'];
-  const _tw=q=>Promise.race([q,new Promise(r=>setTimeout(()=>r({data:[]}),8000))]);
-  const promises=known.map(async t=>{const{data}=await _tw(sb.from(t).select('*').order('created_at',{ascending:false}));D[t]=data||[];});
-  for(const t of extra){promises.push(_tw(sb.from(t).select('*').order('created_at',{ascending:false})).then(({data,error})=>{if(!error)D[t]=data||[];else{D[t]=[];console.info(t+' table not set up yet');}}))}
-  if(ME.admin){promises.push(_tw(sb.from('staff_pay').select('*')).then(({data})=>{D.staff_pay={};(data||[]).forEach(r=>D.staff_pay[r.staff_id]=r);}));}
+  const promises=[...known,...extra].map(async t=>{
+    const res=await _tr(sb.from(t).select('*').order('created_at',{ascending:false}));
+    if(noteLoad(t,res))D[t]=res.data||[];
+    else if(!Array.isArray(D[t]))D[t]=[]; // placeholder so views don't crash; LOAD_ERR marks it as NOT real data
+  });
+  if(ME.admin){promises.push((async()=>{
+    const res=await _tr(sb.from('staff_pay').select('*'));
+    if(noteLoad('staff_pay',res)){D.staff_pay={};(res.data||[]).forEach(r=>D.staff_pay[r.staff_id]=r);}
+    else if(!D.staff_pay)D.staff_pay={};
+  })());}
   await Promise.all(promises);
   drawNav();render();
   document.getElementById('live').textContent=new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
-  document.getElementById('live-dot').className='live-dot on';
+  document.getElementById('live-dot').className=Object.keys(LOAD_ERR).length?'live-dot':'live-dot on';
 }
 
 function subscribeAll(){
@@ -542,7 +588,12 @@ function render(){
   if(q)return void(m.innerHTML=searchView(q));
   const views={home:homeView,orders:ordersView,items:itemsView,materials:materialsView,purchases:purchasesView,staff:staffView,followups:followupsView,attendance:attView,production:productionView,outlets:outletsView,dispatches:dispatchView,payments:paymentsView,notes:notesView,calendar:calView,advances:advancesView,team:teamView,expenses:expensesView,routines:routinesView,machines:machinesView};
   const fn=views[view]||(()=>`<div class="empty"><div class="empty-icon">🚧</div><h3>Coming soon</h3></div>`);
-  m.innerHTML=fn();
+  const own=viewTables(view),bad=own.filter(t=>LOAD_ERR[t]);
+  // Own table failed and never loaded: show an error state, not a misleading empty list
+  if(!['home','team','calendar'].includes(view)&&bad.some(t=>!LOAD_OK[t])){
+    m.innerHTML=loadErrorBanner(own);return;
+  }
+  m.innerHTML=loadErrorBanner(own)+fn();
 }
 document.getElementById('q').addEventListener('input',()=>render());
 
@@ -1699,6 +1750,7 @@ function teamView(){
 
 // ===== DELETE =====
 async function deleteRecord(table,id){
+  if(LOAD_ERR[table])return toast('Data failed to load. Reload before deleting.','err');
   if(!confirm('Delete this record? Cannot be undone.'))return;
   const{error}=await _mw(sb.from(table).delete().eq('id',id));
   if(error)return toast(error.message,'err');
