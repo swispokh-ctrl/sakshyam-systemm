@@ -461,6 +461,7 @@ async function onLogin(user){
     catch(re){console.warn('user_roles check skipped:',re.message);}
     ME.admin=ME_admin;
     document.getElementById('auth-screen').hidden=true;document.getElementById('app').hidden=false;
+    {const _b=document.getElementById('auth-btn');_b.textContent='Sign In';_b.disabled=false;}
     const initials=ME.name.split(' ').map(w=>w[0]).join('').toUpperCase().slice(0,2);
     document.getElementById('avatar-initials').textContent=initials;
     document.getElementById('upill').textContent=ME.name;
