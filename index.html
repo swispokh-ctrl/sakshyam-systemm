@@ -333,7 +333,7 @@ let sb=null;
   try{const lsKey='sb-tkpsrzlzgphnkvppkdke-auth-token';const stored=JSON.parse(localStorage.getItem(lsKey)||'null');
     if(stored?.access_token){const hdr=JSON.parse(atob(stored.access_token.split('.')[0].replace(/-/g,'+').replace(/_/g,'/')));
       if(hdr.alg&&hdr.alg!=='HS256')localStorage.removeItem(lsKey);}
-  }catch(e){}
+  }catch(e){console.warn('clearStaleAuth skipped:',e&&e.name);}
 })();
 
 function initSupabase(){
@@ -500,7 +500,7 @@ function handleRT(t,{eventType,new:nr,old:or}){
 
 function toast(msg,type='ok'){
   const el=document.createElement('div');el.className='toast-item '+type;
-  el.innerHTML=(type==='ok'?'✓ ':'✕ ')+msg;
+  el.textContent=(type==='ok'?'✓ ':'✕ ')+msg;
   document.getElementById('toast').appendChild(el);setTimeout(()=>el.remove(),3500);
 }
 
@@ -514,13 +514,14 @@ function statusBadge(s){
   const map={new:'badge-new',active:'badge-active',in_progress:'badge-active',ready:'badge-gold',delivered:'badge-done',cancelled:'badge-done',pending:'badge-pending',paid:'badge-active',overdue:'badge-late',open:'badge-new',closed:'badge-done',done:'badge-active',present:'badge-active',absent:'badge-done',half_day:'badge-pending'};
   return`<span class="badge ${map[s]||'badge-info'}">${s||'—'}</span>`;
 }
-function escHtml(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function escHtml(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+const esc=escHtml;
 
 let _modal=null;
 function openModal(title,body){
   closeModal();
   const bg=document.createElement('div');bg.className='modal-bg';
-  bg.innerHTML=`<div class="modal"><div class="modal-hdr"><div class="modal-title">${title}</div><button class="modal-close" onclick="closeModal()">✕</button></div><div class="modal-body">${body}</div></div>`;
+  bg.innerHTML=`<div class="modal"><div class="modal-hdr"><div class="modal-title">${esc(title)}</div><button class="modal-close" onclick="closeModal()">✕</button></div><div class="modal-body">${body}</div></div>`;
   bg.addEventListener('click',e=>{if(e.target===bg)closeModal();});
   document.body.appendChild(bg);_modal=bg;
   setTimeout(()=>bg.querySelector('.modal-body input,.modal-body textarea,.modal-body select')?.focus(),50);
@@ -692,9 +693,9 @@ function editOrderModal(o){openModal('Edit Order',`
     <div class="form-field"><label class="form-label">Customer Name</label><input class="form-input" id="f-customer_name" value="${escHtml(o.customer_name||'')}"></div>
     <div class="form-field"><label class="form-label">Phone</label><input class="form-input" id="f-phone" value="${escHtml(o.phone||'')}"></div>
     <div class="form-field"><label class="form-label">Items</label><input class="form-input" id="f-items" value="${escHtml(o.items||o.description||'')}"></div>
-    <div class="form-field"><label class="form-label">Total Amount</label><input class="form-input" id="f-total_amount" type="number" value="${o.total_amount||''}"></div>
-    <div class="form-field"><label class="form-label">Advance Paid</label><input class="form-input" id="f-advance_paid" type="number" value="${o.advance_paid||''}"></div>
-    <div class="form-field"><label class="form-label">Due Date</label><input class="form-input" id="f-due_date" type="date" value="${o.due_date||''}"></div>
+    <div class="form-field"><label class="form-label">Total Amount</label><input class="form-input" id="f-total_amount" type="number" value="${esc(o.total_amount||'')}"></div>
+    <div class="form-field"><label class="form-label">Advance Paid</label><input class="form-input" id="f-advance_paid" type="number" value="${esc(o.advance_paid||'')}"></div>
+    <div class="form-field"><label class="form-label">Due Date</label><input class="form-input" id="f-due_date" type="date" value="${esc(o.due_date||'')}"></div>
     <div class="form-field"><label class="form-label">Status</label><select class="form-input" id="f-status">${['new','active','in_progress','ready','delivered','cancelled'].map(s=>`<option value="${s}" ${o.status===s?'selected':''}>${s}</option>`).join('')}</select></div>
   </div>
   <div class="form-field mt12"><label class="form-label">Notes</label><textarea class="form-input" id="f-notes" rows="2">${escHtml(o.notes||'')}</textarea></div>
@@ -785,7 +786,7 @@ function editItemModal(i){openModal('Edit Item',`<div class="form-grid">
   <div class="form-field"><label class="form-label">SKU</label><input class="form-input" id="fi-sku" value="${escHtml(i.sku||'')}"></div>
   <div class="form-field"><label class="form-label">Name</label><input class="form-input" id="fi-name" value="${escHtml(i.name||'')}"></div>
   <div class="form-field"><label class="form-label">Category</label><input class="form-input" id="fi-category" value="${escHtml(i.category||'')}"></div>
-  <div class="form-field"><label class="form-label">Price</label><input class="form-input" id="fi-price" type="number" value="${i.price||''}"></div>
+  <div class="form-field"><label class="form-label">Price</label><input class="form-input" id="fi-price" type="number" value="${esc(i.price||'')}"></div>
   <div class="form-field"><label class="form-label">Stock</label><input class="form-input" id="fi-stock_qty" type="number" value="${i.stock_qty!=null?i.stock_qty:''}"></div>
   <div class="form-field"><label class="form-label">Status</label><select class="form-input" id="fi-status"><option value="active" ${i.status==='active'?'selected':''}>Active</option><option value="discontinued" ${i.status==='discontinued'?'selected':''}>Discontinued</option></select></div>
 </div>
@@ -805,7 +806,7 @@ function materialsView(){
   const lowStock=D.materials.filter(m=>m.qty_kg!=null&&m.min_qty!=null&&Number(m.qty_kg)<=Number(m.min_qty));
   return`<div class="page">
     <div class="section-hdr"><div><div class="section-title">Raw Materials</div><div class="section-sub">${D.materials.length} materials</div></div><button class="btn btn-prim" onclick="addMaterialModal()">+ Add Material</button></div>
-    ${lowStock.length?`<div class="alert-strip warn"><span class="alert-icon">⚠️</span><div class="alert-body"><div class="alert-title">${lowStock.length} low stock</div>${lowStock.map(m=>m.name).join(', ')}</div></div>`:''}
+    ${lowStock.length?`<div class="alert-strip warn"><span class="alert-icon">⚠️</span><div class="alert-body"><div class="alert-title">${lowStock.length} low stock</div>${lowStock.map(m=>esc(m.name)).join(', ')}</div></div>`:''}
     <div class="card" style="padding:0"><div class="tbl-wrap"><table>
       <thead><tr><th>Material</th><th>Unit</th><th>In Stock</th><th>Min Stock</th><th>Last Price</th><th>Supplier</th><th></th></tr></thead>
       <tbody>
@@ -839,9 +840,9 @@ function addMaterialModal(){openModal('Add Material',`<div class="form-grid">
 function editMaterialModal(m){openModal('Edit Material',`<div class="form-grid">
   <div class="form-field"><label class="form-label">Name</label><input class="form-input" id="fm-name" value="${escHtml(m.name||'')}"></div>
   <div class="form-field"><label class="form-label">Unit</label><input class="form-input" id="fm-unit" value="${escHtml(m.unit||'kg')}"></div>
-  <div class="form-field"><label class="form-label">In Stock</label><input class="form-input" id="fm-qty_kg" type="number" value="${m.qty_kg||''}"></div>
-  <div class="form-field"><label class="form-label">Min Stock</label><input class="form-input" id="fm-min_qty" type="number" value="${m.min_qty||''}"></div>
-  <div class="form-field"><label class="form-label">Last Price</label><input class="form-input" id="fm-last_price" type="number" value="${m.last_price||''}"></div>
+  <div class="form-field"><label class="form-label">In Stock</label><input class="form-input" id="fm-qty_kg" type="number" value="${esc(m.qty_kg||'')}"></div>
+  <div class="form-field"><label class="form-label">Min Stock</label><input class="form-input" id="fm-min_qty" type="number" value="${esc(m.min_qty||'')}"></div>
+  <div class="form-field"><label class="form-label">Last Price</label><input class="form-input" id="fm-last_price" type="number" value="${esc(m.last_price||'')}"></div>
   <div class="form-field"><label class="form-label">Supplier</label><input class="form-input" id="fm-supplier" value="${escHtml(m.supplier||'')}"></div>
 </div>
 <div class="form-actions mt16"><button class="btn btn-prim" onclick="saveMaterial('${m.id}')">Update</button><button class="btn btn-danger" onclick="deleteRecord('materials','${m.id}')">Delete</button><button class="btn" onclick="closeModal()">Cancel</button></div>`);}
@@ -894,11 +895,11 @@ function addPurchaseModal(){
 
 function editPurchaseModal(p){openModal('Edit Purchase',`<div class="form-grid">
   <div class="form-field"><label class="form-label">Material</label><input class="form-input" id="fp2-name" value="${escHtml(p.material_name||p.item_name||'')}"></div>
-  <div class="form-field"><label class="form-label">Date</label><input class="form-input" id="fp2-date" type="date" value="${p.purchase_date||''}"></div>
-  <div class="form-field"><label class="form-label">Qty</label><input class="form-input" id="fp2-qty" type="number" value="${p.qty_kg||p.qty||''}"></div>
+  <div class="form-field"><label class="form-label">Date</label><input class="form-input" id="fp2-date" type="date" value="${esc(p.purchase_date||'')}"></div>
+  <div class="form-field"><label class="form-label">Qty</label><input class="form-input" id="fp2-qty" type="number" value="${esc(p.qty_kg||p.qty||'')}"></div>
   <div class="form-field"><label class="form-label">Unit</label><input class="form-input" id="fp2-unit" value="${escHtml(p.unit||'')}"></div>
-  <div class="form-field"><label class="form-label">Rate</label><input class="form-input" id="fp2-rate" type="number" value="${p.rate_per_unit||''}"></div>
-  <div class="form-field"><label class="form-label">Total</label><input class="form-input" id="fp2-total" type="number" value="${p.total_amount||''}"></div>
+  <div class="form-field"><label class="form-label">Rate</label><input class="form-input" id="fp2-rate" type="number" value="${esc(p.rate_per_unit||'')}"></div>
+  <div class="form-field"><label class="form-label">Total</label><input class="form-input" id="fp2-total" type="number" value="${esc(p.total_amount||'')}"></div>
   <div class="form-field"><label class="form-label">Supplier</label><input class="form-input" id="fp2-supplier" value="${escHtml(p.supplier||'')}"></div>
   <div class="form-field"><label class="form-label">Status</label><select class="form-input" id="fp2-status">${['paid','pending','partial'].map(s=>`<option value="${s}" ${p.status===s?'selected':''}>${s}</option>`).join('')}</select></div>
 </div>
@@ -927,7 +928,7 @@ function staffView(){
       <tbody>
         ${D.staff.length?D.staff.map(s=>`<tr>
           <td><div style="display:flex;align-items:center;gap:10px">
-            <div style="width:32px;height:32px;border-radius:50%;background:var(--gold-lt);display:flex;align-items:center;justify-content:center;font:700 13px Inter;color:var(--gold);flex-shrink:0">${(s.name||'?').charAt(0).toUpperCase()}</div>
+            <div style="width:32px;height:32px;border-radius:50%;background:var(--gold-lt);display:flex;align-items:center;justify-content:center;font:700 13px Inter;color:var(--gold);flex-shrink:0">${esc((s.name||'?').charAt(0).toUpperCase())}</div>
             <div class="td-main">${escHtml(s.name||'—')}</div>
           </div></td>
           <td class="text-muted">${escHtml(s.role||'—')}</td>
@@ -956,8 +957,8 @@ function editStaffModal(s){openModal('Edit Staff',`<div class="form-grid">
   <div class="form-field"><label class="form-label">Name</label><input class="form-input" id="fs-name" value="${escHtml(s.name||'')}"></div>
   <div class="form-field"><label class="form-label">Role</label><input class="form-input" id="fs-role" value="${escHtml(s.role||'')}"></div>
   <div class="form-field"><label class="form-label">Phone</label><input class="form-input" id="fs-phone" value="${escHtml(s.phone||'')}"></div>
-  <div class="form-field"><label class="form-label">Salary</label><input class="form-input" id="fs-salary" type="number" value="${s.salary||''}"></div>
-  <div class="form-field"><label class="form-label">Join Date</label><input class="form-input" id="fs-join" type="date" value="${s.join_date||''}"></div>
+  <div class="form-field"><label class="form-label">Salary</label><input class="form-input" id="fs-salary" type="number" value="${esc(s.salary||'')}"></div>
+  <div class="form-field"><label class="form-label">Join Date</label><input class="form-input" id="fs-join" type="date" value="${esc(s.join_date||'')}"></div>
   <div class="form-field"><label class="form-label">Status</label><select class="form-input" id="fs-status"><option value="active" ${s.status!=='inactive'?'selected':''}>Active</option><option value="inactive" ${s.status==='inactive'?'selected':''}>Inactive</option></select></div>
 </div>
 <div class="form-actions mt16"><button class="btn btn-prim" onclick="saveStaff('${s.id}')">Update</button><button class="btn btn-danger" onclick="deleteRecord('staff','${s.id}')">Delete</button><button class="btn" onclick="closeModal()">Cancel</button></div>`);}
@@ -1069,10 +1070,10 @@ function addProductionModal(){openModal('New Production Log',`<div class="form-g
 
 function editProductionModal(p){openModal('Edit Production',`<div class="form-grid">
   <div class="form-field"><label class="form-label">Item</label><input class="form-input" id="fprod-item" value="${escHtml(p.item_name||'')}"></div>
-  <div class="form-field"><label class="form-label">Qty</label><input class="form-input" id="fprod-qty" type="number" value="${p.qty_pcs||''}"></div>
+  <div class="form-field"><label class="form-label">Qty</label><input class="form-input" id="fprod-qty" type="number" value="${esc(p.qty_pcs||'')}"></div>
   <div class="form-field"><label class="form-label">Assigned To</label><select class="form-input" id="fprod-assigned"><option value="">—</option>${D.staff.filter(s=>s.status!=='inactive').map(s=>`<option value="${s.id}" ${p.assigned_to===s.id?'selected':''}>${escHtml(s.name)}</option>`).join('')}</select></div>
-  <div class="form-field"><label class="form-label">Start</label><input class="form-input" id="fprod-start" type="date" value="${p.start_date||''}"></div>
-  <div class="form-field"><label class="form-label">Target</label><input class="form-input" id="fprod-target" type="date" value="${p.target_date||''}"></div>
+  <div class="form-field"><label class="form-label">Start</label><input class="form-input" id="fprod-start" type="date" value="${esc(p.start_date||'')}"></div>
+  <div class="form-field"><label class="form-label">Target</label><input class="form-input" id="fprod-target" type="date" value="${esc(p.target_date||'')}"></div>
   <div class="form-field"><label class="form-label">Status</label><select class="form-input" id="fprod-status">${['in_progress','completed','paused'].map(s=>`<option value="${s}" ${p.status===s?'selected':''}>${s}</option>`).join('')}</select></div>
 </div>
 <div class="form-actions mt16"><button class="btn btn-prim" onclick="saveProduction('${p.id}')">Update</button><button class="btn btn-danger" onclick="deleteRecord('production','${p.id}')">Delete</button><button class="btn" onclick="closeModal()">Cancel</button></div>`);}
@@ -1127,7 +1128,7 @@ function viewOutletSheet(id){
       <div><div class="text-xs text-muted">Month Expenses</div><div style="font:700 16px Space Grotesk;color:var(--red);margin-top:3px">${fmt(monthExpense)}</div></div>
       <div><div class="text-xs text-muted">Dispatches</div><div style="font:700 16px Space Grotesk;color:var(--blue);margin-top:3px">${dispatches.length}</div></div>
     </div></div>
-    <div class="card mb12"><div class="card-title">Recent Expenses <button class="btn btn-sm btn-prim" onclick="addExpenseForOutlet('${id}','${escHtml(o.name||'')}')">+ Add</button></div>
+    <div class="card mb12"><div class="card-title">Recent Expenses <button class="btn btn-sm btn-prim" onclick="addExpenseForOutlet('${id}',${esc(JSON.stringify(o.name||''))})">+ Add</button></div>
     ${outletExpenses.slice(0,5).map(e=>`<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border2)">
       <div><div style="font:500 13px Inter">${escHtml(e.category||e.description||'—')}</div><div class="text-xs text-muted">${fmtDateShort(e.date)}</div></div>
       <span style="color:var(--red);font-weight:600">${fmt(e.amount)}</span>
@@ -1195,7 +1196,7 @@ function addDispatchModal(){openModal('New Dispatch',`<div class="form-grid">
 
 function editDispatchModal(d){openModal('Edit Dispatch',`<div class="form-grid">
   <div class="form-field"><label class="form-label">Recipient</label><input class="form-input" id="fd-recipient" value="${escHtml(d.recipient||d.customer_name||'')}"></div>
-  <div class="form-field"><label class="form-label">Date</label><input class="form-input" id="fd-date" type="date" value="${d.dispatch_date||''}"></div>
+  <div class="form-field"><label class="form-label">Date</label><input class="form-input" id="fd-date" type="date" value="${esc(d.dispatch_date||'')}"></div>
   <div class="form-field"><label class="form-label">Items</label><input class="form-input" id="fd-items" value="${escHtml(d.items||'')}"></div>
   <div class="form-field"><label class="form-label">Vehicle</label><input class="form-input" id="fd-vehicle" value="${escHtml(d.vehicle||'')}"></div>
   <div class="form-field"><label class="form-label">Driver</label><input class="form-input" id="fd-driver" value="${escHtml(d.driver||'')}"></div>
@@ -1283,7 +1284,7 @@ function addFollowupModal(){openModal('Add Follow-up',`<div class="form-grid">
 
 function editFollowupModal(f){openModal('Edit Follow-up',`<div class="form-grid">
   <div class="form-field"><label class="form-label">Customer</label><input class="form-input" id="ffu-customer" value="${escHtml(f.customer_name||'')}"></div>
-  <div class="form-field"><label class="form-label">Due Date</label><input class="form-input" id="ffu-due" type="date" value="${f.due_date||''}"></div>
+  <div class="form-field"><label class="form-label">Due Date</label><input class="form-input" id="ffu-due" type="date" value="${esc(f.due_date||'')}"></div>
 </div>
 <div class="form-field mt8"><label class="form-label">Note</label><textarea class="form-input" id="ffu-note" rows="2">${escHtml(f.note||'')}</textarea></div>
 <div class="form-actions mt16"><button class="btn btn-prim" onclick="saveFollowup('${f.id}')">Update</button><button class="btn btn-danger" onclick="deleteRecord('followups','${f.id}')">Delete</button><button class="btn" onclick="closeModal()">Cancel</button></div>`);}
@@ -1429,8 +1430,8 @@ function addExpenseModal(locType,locName){openModal('Add Expense',`<div class="f
 <div class="form-actions mt16"><button class="btn btn-prim" onclick="saveExpense(null)">Save</button><button class="btn" onclick="closeModal()">Cancel</button></div>`);}
 
 function editExpenseModal(e){openModal('Edit Expense',`<div class="form-grid">
-  <div class="form-field"><label class="form-label">Amount</label><input class="form-input" id="fexp-amount" type="number" value="${e.amount||''}"></div>
-  <div class="form-field"><label class="form-label">Date</label><input class="form-input" id="fexp-date" type="date" value="${e.date||''}"></div>
+  <div class="form-field"><label class="form-label">Amount</label><input class="form-input" id="fexp-amount" type="number" value="${esc(e.amount||'')}"></div>
+  <div class="form-field"><label class="form-label">Date</label><input class="form-input" id="fexp-date" type="date" value="${esc(e.date||'')}"></div>
   <div class="form-field"><label class="form-label">Category</label><select class="form-input" id="fexp-cat">${EXPENSE_CATS.map(c=>`<option value="${c}" ${e.category===c?'selected':''}>${c}</option>`).join('')}</select></div>
   <div class="form-field"><label class="form-label">Location Type</label><select class="form-input" id="fexp-loctype"><option value="factory" ${e.location_type==='factory'?'selected':''}>Factory</option><option value="showroom" ${e.location_type==='showroom'?'selected':''}>Showroom</option><option value="other" ${e.location_type==='other'?'selected':''}>Other</option></select></div>
   <div class="form-field"><label class="form-label">Location Name</label><input class="form-input" id="fexp-locname" value="${escHtml(e.location_name||'')}"></div>
@@ -1474,9 +1475,9 @@ function routinesView(){
           <div class="check-box">${done?'✓':''}</div>
           <div class="check-label">${escHtml(r.title||'—')}</div>
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-            <span class="badge ${r.priority==='high'?'badge-late':r.priority==='medium'?'badge-pending':'badge-done'}">${r.priority||'low'}</span>
-            <span class="text-xs text-muted">${r.frequency}</span>
-            ${r.time_of_day?`<span class="text-xs text-muted">${r.time_of_day}</span>`:''}
+            <span class="badge ${r.priority==='high'?'badge-late':r.priority==='medium'?'badge-pending':'badge-done'}">${esc(r.priority||'low')}</span>
+            <span class="text-xs text-muted">${esc(r.frequency)}</span>
+            ${r.time_of_day?`<span class="text-xs text-muted">${esc(r.time_of_day)}</span>`:''}
             ${r.assigned_to?`<span class="text-xs text-muted">→ ${escHtml(r.assigned_to)}</span>`:''}
           </div>
           <button class="btn btn-sm btn-ghost" onclick="event.stopPropagation();editRoutineModal(${JSON.stringify(r).replace(/"/g,'&quot;')})">✏</button>
@@ -1493,7 +1494,7 @@ function routinesView(){
             <td class="text-muted">${escHtml(r.frequency||'daily')}</td>
             <td class="text-xs text-muted">${escHtml(r.days_of_week||'every day')}</td>
             <td class="text-muted">${escHtml(r.time_of_day||'—')}</td>
-            <td><span class="badge ${r.priority==='high'?'badge-late':r.priority==='medium'?'badge-pending':'badge-done'}">${r.priority||'low'}</span></td>
+            <td><span class="badge ${r.priority==='high'?'badge-late':r.priority==='medium'?'badge-pending':'badge-done'}">${esc(r.priority||'low')}</span></td>
             <td class="text-muted">${escHtml(r.assigned_to||'—')}</td>
             <td><button class="btn btn-sm btn-ghost" onclick="editRoutineModal(${JSON.stringify(r).replace(/"/g,'&quot;')})">✏</button></td>
           </tr>`).join(''):`<tr><td colspan="7"><div class="empty" style="padding:40px"><div class="empty-icon">✅</div><h3>No routines</h3></div></td></tr>`}
@@ -1521,8 +1522,8 @@ function editRoutineModal(r){openModal('Edit Routine',`<div class="form-grid">
   <div class="form-field"><label class="form-label">Category</label><input class="form-input" id="fr-cat" value="${escHtml(r.category||'')}"></div>
   <div class="form-field"><label class="form-label">Frequency</label><select class="form-input" id="fr-freq">${['daily','weekly','one_time'].map(f=>`<option value="${f}" ${r.frequency===f?'selected':''}>${f}</option>`).join('')}</select></div>
   <div class="form-field"><label class="form-label">Days</label><input class="form-input" id="fr-days" value="${escHtml(r.days_of_week||'')}"></div>
-  <div class="form-field"><label class="form-label">Time</label><input class="form-input" id="fr-time" type="time" value="${r.time_of_day||''}"></div>
-  <div class="form-field"><label class="form-label">Date</label><input class="form-input" id="fr-date" type="date" value="${r.date||''}"></div>
+  <div class="form-field"><label class="form-label">Time</label><input class="form-input" id="fr-time" type="time" value="${esc(r.time_of_day||'')}"></div>
+  <div class="form-field"><label class="form-label">Date</label><input class="form-input" id="fr-date" type="date" value="${esc(r.date||'')}"></div>
   <div class="form-field"><label class="form-label">Priority</label><select class="form-input" id="fr-priority">${['low','medium','high'].map(p=>`<option value="${p}" ${r.priority===p?'selected':''}>${p}</option>`).join('')}</select></div>
   <div class="form-field"><label class="form-label">Assigned To</label><input class="form-input" id="fr-assigned" value="${escHtml(r.assigned_to||'')}"></div>
 </div>
@@ -1562,7 +1563,7 @@ function machinesView(){
   const overdue=D.machines.filter(m=>m.next_service&&new Date(m.next_service)<new Date());
   return`<div class="page">
     <div class="section-hdr"><div><div class="section-title">Machine Maintenance</div><div class="section-sub">${D.machines.length} machines</div></div><button class="btn btn-prim" onclick="addMachineModal()">+ Add Machine</button></div>
-    ${overdue.length?`<div class="alert-strip err"><span class="alert-icon">⚙️</span><div class="alert-body"><div class="alert-title">${overdue.length} machine${overdue.length>1?'s':''} due for service</div>${overdue.map(m=>m.name).join(', ')}</div></div>`:''}
+    ${overdue.length?`<div class="alert-strip err"><span class="alert-icon">⚙️</span><div class="alert-body"><div class="alert-title">${overdue.length} machine${overdue.length>1?'s':''} due for service</div>${overdue.map(m=>esc(m.name)).join(', ')}</div></div>`:''}
     <div class="kpi-grid">
       <div class="kpi-card" style="--kpi-color:var(--blue)"><span class="kpi-icon">⚙️</span><div class="kpi-value">${D.machines.filter(m=>m.status==='active'||!m.status).length}</div><div class="kpi-label">Active</div></div>
       <div class="kpi-card" style="--kpi-color:var(--red)"><span class="kpi-icon">🔧</span><div class="kpi-value">${overdue.length}</div><div class="kpi-label">Service Overdue</div></div>
@@ -1606,11 +1607,11 @@ function editMachineModal(m){openModal('Edit Machine',`<div class="form-grid">
   <div class="form-field"><label class="form-label">Name</label><input class="form-input" id="fmach-name" value="${escHtml(m.name||'')}"></div>
   <div class="form-field"><label class="form-label">Type</label><input class="form-input" id="fmach-type" value="${escHtml(m.type||'')}"></div>
   <div class="form-field"><label class="form-label">Model</label><input class="form-input" id="fmach-model" value="${escHtml(m.model||'')}"></div>
-  <div class="form-field"><label class="form-label">Purchase Date</label><input class="form-input" id="fmach-pdate" type="date" value="${m.purchase_date||''}"></div>
-  <div class="form-field"><label class="form-label">Last Service</label><input class="form-input" id="fmach-ldate" type="date" value="${m.last_service||''}"></div>
-  <div class="form-field"><label class="form-label">Next Service</label><input class="form-input" id="fmach-ndate" type="date" value="${m.next_service||''}"></div>
+  <div class="form-field"><label class="form-label">Purchase Date</label><input class="form-input" id="fmach-pdate" type="date" value="${esc(m.purchase_date||'')}"></div>
+  <div class="form-field"><label class="form-label">Last Service</label><input class="form-input" id="fmach-ldate" type="date" value="${esc(m.last_service||'')}"></div>
+  <div class="form-field"><label class="form-label">Next Service</label><input class="form-input" id="fmach-ndate" type="date" value="${esc(m.next_service||'')}"></div>
   <div class="form-field"><label class="form-label">Status</label><select class="form-input" id="fmach-status">${['active','maintenance','inactive'].map(s=>`<option value="${s}" ${m.status===s?'selected':''}>${s}</option>`).join('')}</select></div>
-  <div class="form-field"><label class="form-label">Interval (days)</label><input class="form-input" id="fmach-interval" type="number" value="${m.service_interval_days||''}"></div>
+  <div class="form-field"><label class="form-label">Interval (days)</label><input class="form-input" id="fmach-interval" type="number" value="${esc(m.service_interval_days||'')}"></div>
 </div>
 <div class="form-field mt8"><label class="form-label">Notes</label><textarea class="form-input" id="fmach-notes" rows="2">${escHtml(m.notes||'')}</textarea></div>
 <div class="form-actions mt16"><button class="btn btn-prim" onclick="saveMachine('${m.id}')">Update</button><button class="btn btn-green" onclick="serviceMachineNow('${m.id}')">🔧 Serviced Now</button><button class="btn btn-danger" onclick="deleteRecord('machines','${m.id}')">Delete</button><button class="btn" onclick="closeModal()">Cancel</button></div>`);}
