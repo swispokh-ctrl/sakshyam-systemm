@@ -65,6 +65,7 @@ end $$;
 -- 1. user_roles: close self-promotion (read-only for clients)
 -- ---------------------------------------------------------------------
 drop policy if exists users_own_row on public.user_roles;
+drop policy if exists user_roles_select_own on public.user_roles;
 
 create policy user_roles_select_own on public.user_roles
   for select to authenticated
