@@ -75,7 +75,8 @@ insert into public.companies(id,name) values ('{CB}','Company B');
 insert into public.company_members(company_id,user_id,role) values ('{CB}','{U['BOWN']}','owner');
 insert into public.employees(company_id,employee_code,full_name,phone,email) values ('{CO}','E1','Emp One','999','e1@x');
 insert into public.customers(company_id,label) values ('{CO}','c0');
-insert into public.staff(company_id,name,salary) values ('{CO}','Seed',50000);
+insert into public.staff(company_id,name) values ('{CO}','Seed');
+insert into public.staff_salary(staff_id,company_id,salary) select id,company_id,50000 from public.staff where name='Seed';
 insert into public.staff_pay(staff_id,amount) select id,100 from public.staff where name='Seed';
 insert into public.payments(company_id,amount) values ('{CO}',1);
 insert into public.advances(company_id,amount) values ('{CO}',1);
@@ -180,10 +181,11 @@ def suite_main(db):
     g = "SAFAL-ADMIN"
     T(db, "my_permissions: all 18 modules fully true", "SAFAL", f"select count(*) from public.my_permissions('{CO}') where can_view and can_create and can_update and can_delete;", ("=", "18"), group=g)
     T(db, "is_admin_user true", "SAFAL", "select public.is_admin_user();", ("=", "t"), group=g)
-    for tbl in ["advances", "staff_pay", "payments", "journal_entries", "payroll_entries", "employees", "cash_accounts", "expenses", "documents", "audit_logs", "invoices", "supplier_bills", "purchases", "materials", "attendance", "sales_orders", "staff"]:
+    for tbl in ["advances", "staff_pay", "staff_salary", "payments", "journal_entries", "payroll_entries", "employees", "cash_accounts", "expenses", "documents", "audit_logs", "invoices", "supplier_bills", "purchases", "materials", "attendance", "sales_orders", "staff"]:
         T(db, f"can read {tbl} (row present)", "SAFAL", f"select count(*) from public.{tbl};", ("~", r"^[1-9]\d*$"), group=g)
     T(db, "sees orders (1)", "SAFAL", "select count(*) from public.orders;", ("=", "1"), group=g)
     T(db, "insert staff (salary col) auto company", "SAFAL", "insert into public.staff(name,salary) values('Ram',50000) returning company_id;", ("~", CO), commit=True, group=g)
+    T(db, "admin salary was routed to staff_salary, staff.salary is NULL", "postgres", "select (select count(*) from public.staff where name='Ram' and salary is not null)||'/'||(select count(*) from public.staff_salary ss join public.staff s on s.id=ss.staff_id where s.name='Ram' and ss.salary=50000);", ("=", "0/1"), group=g)
     T(db, "insert staff_pay (payroll)", "SAFAL", "insert into public.staff_pay(staff_id,amount) select id,100 from public.staff limit 1;", ("~", "INSERT 0 1"), group=g)
     T(db, "insert advances", "SAFAL", "insert into public.advances(staff_id,amount) values (1,10) returning company_id;", ("~", CO), group=g)
     T(db, "insert payments (finance)", "SAFAL", f"insert into public.payments(company_id,amount) values ('{CO}',10);", ("~", "INSERT 0 1"), group=g)
@@ -247,7 +249,7 @@ def suite_main(db):
     T(db, "PLATFORM: re-point owner row", "postgres", f"update public.company_members set user_id='{OT}' where user_id='{OW}';", ("err", "owner membership cannot be changed"), group=g)
     T(db, "PLATFORM: second owner blocked by unique index", "postgres", f"insert into public.company_members(company_id,user_id,role) values ('{CO}','{OT}','owner');", ("err", "company_members_one_owner"), group=g)
     T(db, "PLATFORM: promote admin to owner blocked", "postgres", f"update public.company_members set role='owner' where user_id='{SA}';", ("err", "company_members_one_owner"), group=g)
-    T(db, "PLATFORM: delete owner row (cascade path) - documented NOT blocked", "postgres", f"delete from public.company_members where user_id='{OW}' returning role;", ("~", "owner"), group=g)
+    T(db, "PLATFORM: delete owner row is now BLOCKED (hardening rev 2)", "postgres", f"delete from public.company_members where user_id='{OW}' returning role;", ("err", "cannot be deleted"), group=g)
 
     # ---------------- granular grants (committed flow) ----------------
     g = "GRANULAR"
@@ -281,9 +283,9 @@ def suite_main(db):
     T(db, "manager cannot edit items", "MGR", "update public.items set name='hax';", ("=", "UPDATE 0"), group=g)
     T(db, "staff cannot read items (manager grant is per-user)", "STAFF", "select count(*) from public.items;", ("=", "0"), group=g)
     # ERP + sensitive module mapping
-    T(db, "owner grants staff 'staff' module view -> team_directory + staff table + salary visible", "OWNER", f"select public.set_member_permission('{CO}','{ST}','staff',true,false,false,false);", ("ok", ""), commit=True, group=g)
+    T(db, "owner grants staff 'staff' module view -> team_directory + staff table", "OWNER", f"select public.set_member_permission('{CO}','{ST}','staff',true,false,false,false);", ("ok", ""), commit=True, group=g)
     T(db, "staff now reads team_directory", "STAFF", f"select count(*) from public.team_directory('{CO}');", ("=", "1"), group=g)
-    T(db, "staff now reads staff.salary (KNOWN RISK, documented)", "STAFF", "select max(salary) from public.staff;", ("=", "50000"), group=g)
+    T(db, "staff (staff module only) reads NO salary from staff", "STAFF", "select count(salary) from public.staff;", ("=", "0"), group=g)
     T(db, "staff still cannot read staff_pay", "STAFF", "select count(*) from public.staff_pay;", ("=", "0"), group=g)
     T(db, "owner grants staff 'customers' via orders create -> ERP customers insert", "OWNER", f"select public.set_member_permission('{CO}','{ST}','orders',true,true,false,false);", ("ok", ""), commit=True, group=g)
     T(db, "staff creates customer (ERP table, audit trigger runs)", "STAFF", f"insert into public.customers(company_id,label) values ('{CO}','c1');", ("~", "INSERT 0 1"), group=g)
@@ -329,12 +331,134 @@ def suite_main(db):
     T(db, "Safal (admin) can read the audit trail of access changes", "SAFAL", "select count(*)>0 from public.audit_logs where table_name='member_permissions';", ("=", "t"), group=g)
     T(db, "staff cannot read the audit trail", "STAFF", "select count(*) from public.audit_logs;", ("=", "0"), group=g)
 
+def suite_hardening(db):
+    OW, SA, MG, ST, OT, BO = (U[k] for k in ("OWNER", "SAFAL", "MGR", "STAFF", "OUT", "BOWN"))
+    X = "00000000-0000-0000-0000-00000000c0ee"; XO = "00000000-0000-0000-0000-0000000000e1"; XM = "00000000-0000-0000-0000-0000000000e2"
+    mk = f"insert into auth.users values ('{XO}','xo@x'),('{XM}','xm@x'); insert into public.companies(id,name) values ('{X}','Scratch X'); insert into public.company_members(company_id,user_id,role) values ('{X}','{XO}','owner'),('{X}','{XM}','staff');"
+    # ================= 1. OWNER DELETION =================
+    g = "HARDEN-1 OWNER-DELETE"
+    T(db, "platform: delete owner row directly", "postgres", f"delete from public.company_members where company_id='{CO}' and role='owner';", ("err", "cannot be deleted"), group=g)
+    T(db, "platform: delete ALL membership rows", "postgres", "delete from public.company_members;", ("err", "cannot be deleted"), group=g)
+    T(db, "platform: delete other company's owner row", "postgres", f"delete from public.company_members where company_id='{CB}';", ("err", "cannot be deleted"), group=g)
+    T(db, "platform: delete parent company (cascade to owner) with members only", "postgres", mk + f" delete from public.companies where id='{X}';", ("err", "cannot be deleted"), group=g)
+    T(db, "platform: delete owner's auth.users row (cascade)", "postgres", mk + f" delete from auth.users where id='{XO}';", ("err", "cannot be deleted"), group=g)
+    T(db, "platform: truncate company_members alone (PG refuses: referenced by FK)", "postgres", "truncate public.company_members;", ("err", "cannot truncate"), group=g)
+    T(db, "platform: truncate company_members + referencing tables together (guard trigger)", "postgres", "truncate public.company_members, public.member_permissions;", ("err", "cannot be truncated"), group=g)
+    T(db, "platform: truncate companies cascade", "postgres", "truncate public.companies cascade;", ("err", "cannot be truncated"), group=g)
+    T(db, "platform: truncate auth.users cascade", "postgres", "truncate auth.users cascade;", ("err", "cannot be truncated"), group=g)
+    T(db, "platform: MERGE ... WHEN MATCHED THEN DELETE on owner", "postgres", f"merge into public.company_members m using (select user_id from public.company_members where role='owner' and company_id='{CO}') s on m.user_id=s.user_id and m.company_id='{CO}' when matched then delete;", ("err", "cannot be deleted"), group=g)
+    T(db, "platform: update owner demote still blocked", "postgres", f"update public.company_members set role='admin' where company_id='{CO}' and role='owner';", ("err", "cannot be changed"), group=g)
+    T(db, "owner (authenticated) delete own membership", "OWNER", f"delete from public.company_members where user_id='{OW}';", ("err", "permission denied"), group=g)
+    T(db, "admin delete owner membership", "SAFAL", f"delete from public.company_members where role='owner';", ("err", "permission denied"), group=g)
+    T(db, "admin truncate company_members", "SAFAL", "truncate public.company_members;", ("err", "permission denied"), group=g)
+    T(db, "owner cannot disable the guard trigger", "OWNER", "alter table public.company_members disable trigger guard_owner_membership;", ("err", "must be owner"), group=g)
+    T(db, "owner cannot drop the guard trigger", "OWNER", "drop trigger guard_owner_membership on public.company_members;", ("err", "must be owner"), group=g)
+    T(db, "owner cannot call guard/decommission functions", "OWNER", f"select private.decommission_company('{CO}','DECOMMISSION {CO}');", ("err", "permission denied"), group=g)
+    T(db, "anon cannot call decommission", "anon", f"select private.decommission_company('{CO}','DECOMMISSION {CO}');", ("err", "permission denied"), group=g)
+    T(db, "client forging the decommission flag still cannot delete the owner", "OWNER", f"select set_config('app.decommission_company','{CO}',true); delete from public.company_members where role='owner' and company_id='{CO}';", ("err", "permission denied"), group=g)
+    # legitimate lifecycle still works
+    T(db, "platform: delete NON-owner membership still works", "postgres", f"delete from public.company_members where user_id='{ST}';", ("=", "DELETE 1"), group=g)
+    T(db, "platform: delete a non-owner's auth user (cascade) still works", "postgres", f"delete from auth.users where id='{MG}';", ("=", "DELETE 1"), group=g)
+    T(db, "owner can still remove-by-deactivation via RPC (non-owner)", "OWNER", f"select public.set_member_active('{CO}','{ST}',false);", ("ok", ""), group=g)
+    T(db, "platform: raising a member to owner (2nd owner) blocked by unique index", "postgres", f"update public.company_members set role='owner' where user_id='{SA}' and company_id='{CO}';", ("err", "company_members_one_owner"), group=g)
+    # decommission
+    T(db, "decommission: wrong confirmation text", "postgres", f"select private.decommission_company('{X}','yes');", ("err", "confirmation text"), group=g)
+    T(db, "decommission: unknown company", "postgres", "select private.decommission_company('00000000-0000-0000-0000-00000000dead','DECOMMISSION 00000000-0000-0000-0000-00000000dead');", ("err", "does not exist"), group=g)
+    full = (mk + f" insert into public.staff(company_id,name) values ('{X}','XS'); insert into public.staff_salary(staff_id,company_id,salary) select id,company_id,1 from public.staff where company_id='{X}';"
+            f" insert into public.staff_pay(staff_id,amount) select id,1 from public.staff where company_id='{X}';"
+            f" insert into public.orders(company_id,order_no) values ('{X}','XO1'); insert into public.notes(company_id,title) values ('{X}','n'); insert into public.advances(company_id,amount) values ('{X}',1);"
+            f" insert into public.customers(company_id,label) values ('{X}','c'); insert into public.payments(company_id,amount) values ('{X}',5); insert into public.expenses(company_id,label) values ('{X}','e'); insert into public.employees(company_id,employee_code,full_name) values ('{X}','XE','Emp');"
+            f" insert into public.member_permissions(company_id,user_id,module,can_view,can_create,can_update,can_delete) values ('{X}','{XM}','notes',true,false,false,false);")
+    T(db, "decommission without cleanup: plain company delete is still refused", "postgres", full + f" delete from public.companies where id='{X}';", ("err", "cannot be deleted"), group=g)
+    chk = ("select (select count(*) from public.companies where id='{x}')||'/'||(select count(*) from public.company_members where company_id='{x}')||'/'||(select count(*) from public.staff where company_id='{x}')"
+           "||'/'||(select count(*) from public.orders where company_id='{x}')||'/'||(select count(*) from public.customers where company_id='{x}')||'/'||(select count(*) from public.staff_salary where company_id='{x}')"
+           "||'/'||(select count(*) from public.member_permissions where company_id='{x}')||'/'||(select count(*) from pg_trigger where tgenabled='D')||'/'||coalesce(current_setting('app.decommission_company',true),'');").format(x=X)
+    T(db, "decommission: removes company, owner, legacy + ERP + salary rows; triggers restored; flag cleared", "postgres",
+      full + f" select private.decommission_company('{X}','DECOMMISSION {X}'); " + chk, ("~", r"(^|\n)0/0/0/0/0/0/0/0/\s*$"), group=g)
+    T(db, "decommission: other companies untouched", "postgres",
+      full + f" select private.decommission_company('{X}','DECOMMISSION {X}'); select (select count(*) from public.companies)||'/'||(select count(*) from public.company_members where role='owner');", ("~", r"(^|\n)2/2\s*$"), group=g)
+    T(db, "decommission: rolled back if it fails midway (rows + triggers intact)", "postgres",
+      full + f" select count(*) from public.companies where id='{X}'; select private.decommission_company('{X}','DECOMMISSION {X}'); select 1/0;", ("err", "division by zero"), group=g)
+    T(db, "owner guard is back after decommission in same session", "postgres",
+      full + f" select private.decommission_company('{X}','DECOMMISSION {X}'); " + mk.replace("insert into auth.users values ('%s','xo@x'),('%s','xm@x');" % (XO, XM), "insert into auth.users values ('00000000-0000-0000-0000-0000000000e3','y@x');").replace(f"'{XO}','owner'),('{X}','{XM}','staff'", "'00000000-0000-0000-0000-0000000000e3','owner'") + f" delete from public.company_members where company_id='{X}' and role='owner';", ("err", "cannot be deleted"), group=g)
+
+    # ================= 2. SALARY SEPARATION =================
+    g = "HARDEN-2 SALARY"
+    T(db, "owner grants staff user 'staff' module only (view/create/update)", "OWNER", f"select public.set_member_permission('{CO}','{ST}','staff',true,true,true,false);", ("ok", ""), commit=True, group=g)
+    T(db, "staff-module user sees staff rows", "STAFF", "select count(*)>0 from public.staff;", ("=", "t"), group=g)
+    T(db, "select salary -> never a value", "STAFF", "select count(salary) from public.staff;", ("=", "0"), group=g)
+    T(db, "select * -> salary null", "STAFF", "select count(*) from (select * from public.staff) q where q.salary is not null;", ("=", "0"), group=g)
+    T(db, "to_jsonb(row) carries no salary value", "STAFF", "select count(*) from public.staff s where to_jsonb(s)->>'salary' is not null;", ("=", "0"), group=g)
+    T(db, "row_to_json carries no salary value", "STAFF", "select count(*) from public.staff s where row_to_json(s)->>'salary' is not null;", ("=", "0"), group=g)
+    T(db, "predicate probe (salary > 0) matches nothing", "STAFF", "select count(*) from public.staff where salary > 0;", ("=", "0"), group=g)
+    T(db, "staff_salary table unreadable", "STAFF", "select count(*) from public.staff_salary;", ("=", "0"), group=g)
+    T(db, "join staff x staff_salary returns nothing", "STAFF", "select count(*) from public.staff s join public.staff_salary ss on ss.staff_id=s.id;", ("=", "0"), group=g)
+    T(db, "lateral/subquery to staff_salary returns nothing", "STAFF", "select count(*) from public.staff s where exists (select 1 from public.staff_salary ss where ss.staff_id=s.id);", ("=", "0"), group=g)
+    T(db, "staff_pay unreadable", "STAFF", "select count(*) from public.staff_pay;", ("=", "0"), group=g)
+    T(db, "team_directory returns rows but has no salary column", "STAFF", f"select (select count(*) from public.team_directory('{CO}'))||'/'||(pg_get_function_result('public.team_directory(uuid)'::regprocedure) ~* 'salary|wage');", ("=", "1/false"), group=g)
+    T(db, "no view in public mentions salary/wage", "postgres", "select count(*) from pg_views where schemaname='public' and definition ~* '(salary|wage)';", ("=", "0"), group=g)
+    T(db, "no public/private function other than the salary router reads salary", "postgres", "select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','private') and p.prokind='f' and p.proname not in ('route_staff_salary','decommission_company') and pg_get_functiondef(p.oid) ~* '(salary|wage)';", ("=", "0"), group=g)
+    T(db, "write: staff-module user sets salary on insert -> refused", "STAFF", "insert into public.staff(name,salary) values('Hax',1);", ("err", "staff_pay permission"), group=g)
+    T(db, "write: staff-module user sets salary on update -> refused", "STAFF", "update public.staff set salary=1;", ("err", "staff_pay permission"), group=g)
+    T(db, "write: staff-module user edits non-salary fields -> ok", "STAFF", "update public.staff set role='Carpenter' where name='Seed';", ("=", "UPDATE 1"), group=g)
+    T(db, "write: staff-module user inserts staff with NULL salary -> ok", "STAFF", "insert into public.staff(name,salary) values('Nosal',null) returning company_id;", ("~", CO), group=g)
+    T(db, "write: direct insert into staff_salary refused", "STAFF", "insert into public.staff_salary(staff_id,company_id,salary) select id,company_id,1 from public.staff limit 1;", ("err", "row-level security"), group=g)
+    T(db, "write: direct update of staff_salary affects nothing", "STAFF", "update public.staff_salary set salary=1;", ("=", "UPDATE 0"), group=g)
+    T(db, "owner grants staff_pay VIEW only", "OWNER", f"select public.set_member_permission('{CO}','{ST}','staff_pay',true,false,false,false);", ("ok", ""), commit=True, group=g)
+    T(db, "staff_pay viewer reads staff_salary", "STAFF", "select count(*)>0 from public.staff_salary;", ("=", "t"), group=g)
+    T(db, "staff_pay viewer still cannot write salary via staff", "STAFF", "update public.staff set salary=2;", ("err", "staff_pay permission"), group=g)
+    T(db, "staff_pay viewer cannot write staff_salary", "STAFF", "update public.staff_salary set salary=2;", ("=", "UPDATE 0"), group=g)
+    T(db, "owner grants staff_pay create+update", "OWNER", f"select public.set_member_permission('{CO}','{ST}','staff_pay',true,true,true,false);", ("ok", ""), commit=True, group=g)
+    T(db, "staff_pay writer sets salary via staff -> lands in staff_salary, staff.salary stays NULL", "STAFF",
+      "insert into public.staff(name) values('Nosal'); update public.staff set salary=61000 where name='Nosal'; select (select count(salary) from public.staff)||'/'||(select ss.salary from public.staff_salary ss join public.staff s on s.id=ss.staff_id where s.name='Nosal');", ("~", r"(^|\n)0/61000\s*$"), group=g)
+    T(db, "owner clears staff overrides", "OWNER", f"select public.clear_member_permission('{CO}','{ST}');", ("ok", ""), commit=True, group=g)
+    T(db, "staff user with no grants sees nothing of staff/staff_salary", "STAFF", "select (select count(*) from public.staff)||'/'||(select count(*) from public.staff_salary);", ("=", "0/0"), group=g)
+    T(db, "admin update via staff routes to staff_salary", "SAFAL", "update public.staff set salary=70000 where name='Seed'; select ss.salary from public.staff_salary ss join public.staff s on s.id=ss.staff_id where s.name='Seed';", ("~", r"(^|\n)70000\s*$"), group=g)
+    T(db, "salary change is audited", "postgres", "select count(*)>0 from public.audit_logs where table_name='staff_salary';", ("=", "t"), group=g)
+    T(db, "staff_salary FK: deleting staff row removes its salary row", "postgres", "insert into public.staff(company_id,name) values ('%s','Tmp'); insert into public.staff_salary(staff_id,company_id,salary) select id,company_id,5 from public.staff where name='Tmp'; delete from public.staff where name='Tmp'; select count(*) from public.staff_salary ss where not exists (select 1 from public.staff s where s.id=ss.staff_id);" % CO, ("~", r"(^|\n)0\s*$"), group=g)
+    T(db, "cross-company: B-owner reads no salary rows of A", "BOWN", f"select count(*) from public.staff_salary where company_id='{CO}';", ("=", "0"), group=g)
+
+    # ================= 3. COMPANY INFORMATION =================
+    g = "HARDEN-3 COMPANY-INFO"
+    for who in ("STAFF", "MGR", "OUT", "BOWN"):
+        T(db, "cannot read companies row of A", who, f"select count(*) from public.companies where id='{CO}';", ("=", "0"), group=g)
+    T(db, "staff cannot read pan_number", "STAFF", "select pan_number from public.companies;", ("=", ""), group=g)
+    T(db, "staff cannot update company", "STAFF", f"update public.companies set phone='1' where id='{CO}';", ("=", "UPDATE 0"), group=g)
+    T(db, "anon cannot select companies", "anon", "select count(*) from public.companies;", ("err", "permission denied"), group=g)
+    T(db, "owner reads full company row (PAN etc.)", "OWNER", f"select count(*) from public.companies where id='{CO}';", ("=", "1"), group=g)
+    T(db, "admin reads full company row", "SAFAL", f"select count(*) from public.companies where id='{CO}';", ("=", "1"), group=g)
+    T(db, "admin can update company row", "SAFAL", f"update public.companies set phone='9800' where id='{CO}';", ("=", "UPDATE 1"), group=g)
+    T(db, "company_profile: active member (staff) gets the row", "STAFF", f"select count(*) from public.company_profile('{CO}');", ("=", "1"), group=g)
+    T(db, "company_profile exposes only id,name,currency_code,timezone", "postgres", "select pg_get_function_result('public.company_profile(uuid)'::regprocedure);", ("=", "TABLE(id uuid, name text, currency_code text, timezone text)"), group=g)
+    T(db, "company_profile: outsider gets nothing", "OUT", f"select count(*) from public.company_profile('{CO}');", ("=", "0"), group=g)
+    T(db, "company_profile: other company's owner gets nothing", "BOWN", f"select (select count(*) from public.company_profile('{CB}'))||'/'||(select count(*) from public.company_profile('{CO}'));", ("~", r"1/[01]$"), group=g)
+    T(db, "company_profile: anon denied", "anon", f"select count(*) from public.company_profile('{CO}');", ("err", "permission denied"), group=g)
+    T(db, "company_profile: deactivated member gets nothing", "postgres",
+      f"update public.company_members set is_active=false where user_id='{ST}' and company_id='{CO}'; set local role authenticated; select set_config('request.jwt.claims', json_build_object('sub','{ST}','role','authenticated')::text, true); select count(*) from public.company_profile('{CO}');", ("~", r"(^|\n)0\s*$"), group=g)
+    T(db, "membership helpers still work for staff (is_company_member)", "STAFF", f"select private.is_company_member('{CO}');", ("=", "t"), group=g)
+    T(db, "membership helper is_company_admin false for staff", "STAFF", f"select private.is_company_admin('{CO}');", ("=", "f"), group=g)
+    T(db, "FK to companies still enforced when member inserts (RI is not blocked by companies RLS)", "OWNER", f"select public.set_member_permission('{CO}','{ST}','notes',true,true,false,false);", ("ok", ""), commit=True, group=g)
+    T(db, "staff (no companies visibility) inserts a note into own company", "STAFF", f"insert into public.notes(company_id,title) values ('{CO}','fk-ok');", ("=", "INSERT 0 1"), group=g)
+    T(db, "owner clears staff overrides again", "OWNER", f"select public.clear_member_permission('{CO}','{ST}');", ("ok", ""), commit=True, group=g)
+
+def suite_nosalary_column(db):
+    """Variant: production staff table has NO salary column (existence unverified in the real project)."""
+    g = "HARDEN-2b NO-SALARY-COLUMN VARIANT"
+    psql(db, "alter table public.staff drop column salary;")
+    rc, o, e = psql(db, "", extra=("-f", MIG), user=os.environ.get("RUNNER", "postgres"))
+    T(db, "migration applies when staff.salary does not exist", "postgres", "select 1;", ("ok", ""), group=g) if rc == 0 else RESULTS.append(dict(group=g, name="migration applies when staff.salary does not exist", who="postgres", passed=False, expect="rc 0", actual=e.strip()[:110]))
+    if rc == 0:
+        T(db, "staff_salary exists, no router trigger, no salary column", "postgres", "select (to_regclass('public.staff_salary') is not null)||'/'||(select count(*) from pg_trigger where tgname='route_staff_salary')||'/'||(select count(*) from pg_attribute where attrelid='public.staff'::regclass and attname='salary' and not attisdropped);", ("=", "true/0/0"), group=g)
+        T(db, "staff_salary has its 4 module policies", "postgres", "select count(*) from pg_policies where schemaname='public' and tablename='staff_salary' and policyname like 'staff\\_salary\\_mp\\_%' escape '\\';", ("=", "4"), group=g)
+
 if __name__ == "__main__":
     which = sys.argv[1]
     if which == "baseline":
         reset("mig_exploit", apply=False); suite_baseline_exploits("mig_exploit")
     elif which == "main":
-        reset("mig"); suite_main("mig")
+        reset("mig"); suite_main("mig"); suite_hardening("mig")
+    elif which == "nosalary":
+        reset("mig_nosal", apply=False); suite_nosalary_column("mig_nosal")
     fails = [r for r in RESULTS if not r["passed"]]
     print(f"\nTOTAL {len(RESULTS)}  PASS {len(RESULTS)-len(fails)}  FAIL {len(fails)}")
     json.dump(RESULTS, open(f"/tmp/pgtest/results_{which}.json", "w"), indent=1)

@@ -71,9 +71,9 @@ select tablename, count(*) policies,
                      'customers','customer_addresses','quotations','quotation_items','sales_orders','sales_order_items','follow_ups','furniture_catalogue',
                      'item_specifications','product_categories','inventory_locations','stock_movements','suppliers','purchase_orders','purchase_order_items',
                      'supplier_bills','supplier_bill_items','work_orders','work_order_stages','work_order_materials','work_assignments','production_stages',
-                     'production_time_logs','deliveries','employee_leave_requests','employee_advances','expenses','invoices','invoice_items','payment_allocations','staff_pay')
+                     'production_time_logs','deliveries','employee_leave_requests','employee_advances','expenses','invoices','invoice_items','payment_allocations','staff_pay','staff_salary')
  group by 1 order by 1;
--- Expect: 44 rows, policies = 4 and mp_policies = 4 on every row (staff_pay included).
+-- Expect: 45 rows, policies = 4 and mp_policies = 4 on every row (staff_pay and staff_salary included).
 -- B7b the rest, review by eye. Expect: documents -> documents_admin_only; user_roles -> user_roles_select_own;
 --     company_members -> members_view_self_or_admin; role_permissions -> role_permissions_select_admin; member_permissions -> member_permissions_select;
 --     permission_modules -> permission_modules_read; _meta -> no policy; employees_admin_only roles = {authenticated};
@@ -82,10 +82,10 @@ select tablename, policyname, cmd, roles::text, qual from pg_policies
  where schemaname='public' and tablename in ('documents','user_roles','company_members','role_permissions','member_permissions','permission_modules','_meta','employees')
  order by 1,2;
 
--- B7c no policy outside companies/notifications relies on bare membership. Expect 0 rows.
+-- B7c no policy outside notifications relies on bare membership. Expect 0 rows.
 select tablename, policyname from pg_policies
  where schemaname='public' and (coalesce(qual,'') like '%is_company_member(%' or coalesce(with_check,'') like '%is_company_member(%')
-   and tablename not in ('companies','notifications');
+   and tablename not in ('notifications');
 
 -- B8 functions. Expect: no anon execute; search_path pinned; role RPCs exist for authenticated only.
 select p.proname, p.prosecdef, p.proconfig,
@@ -93,8 +93,20 @@ select p.proname, p.prosecdef, p.proconfig,
        has_function_privilege('authenticated', p.oid,'EXECUTE') auth_exec
   from pg_proc p
  where p.pronamespace='public'::regnamespace
-   and p.proname in ('is_admin_user','next_sf_id','set_updated_at','set_member_role','add_company_member','set_member_active','set_member_permission','clear_member_permission','set_role_permission','my_permissions','team_directory');
+   and p.proname in ('is_admin_user','next_sf_id','set_updated_at','set_member_role','add_company_member','set_member_active','set_member_permission','clear_member_permission','set_role_permission','my_permissions','team_directory','company_profile');
 -- Expect: next_sf_id auth_exec=false; every other row auth_exec=true, anon_exec=false; all definer functions have a pinned search_path (proconfig).
+
+-- B7d hardening rev 2. Expect: companies policies = companies_admin_select (SELECT) + companies_admin_update only.
+select policyname, cmd, qual from pg_policies where schemaname='public' and tablename='companies' order by 1;
+-- B7e owner guards. Expect 2 rows: guard_owner_membership (UPDATE+DELETE, enabled 'O'), guard_membership_truncate (TRUNCATE, enabled 'O').
+select tgname, tgenabled, (tgtype & 8)<>0 as on_delete, (tgtype & 16)<>0 as on_update, (tgtype & 32)<>0 as on_truncate
+  from pg_trigger where tgrelid='public.company_members'::regclass and not tgisinternal and tgname like 'guard\_%' escape '\' order by 1;
+-- B7f decommission not client-callable. Expect false, false.
+select has_function_privilege('authenticated','private.decommission_company(uuid,text)','EXECUTE') auth_exec,
+       has_function_privilege('anon','private.decommission_company(uuid,text)','EXECUTE') anon_exec;
+-- B7g salary separation. Expect: 0 rows with a non-null staff.salary (query errors with 'column does not exist' if production has no such column: also fine).
+select count(*) as staff_rows_with_salary_left from public.staff where salary is not null;
+select count(*) as staff_salary_rows from public.staff_salary;
 
 -- B11 authority objects. Expect: owner index present; guard trigger present; 3 audit triggers; authenticated has SELECT only on the 5 authority tables.
 select indexname from pg_indexes where schemaname='public' and indexname='company_members_one_owner';

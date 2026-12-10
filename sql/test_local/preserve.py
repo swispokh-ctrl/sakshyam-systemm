@@ -7,10 +7,15 @@ select 'company_members', count(*), md5(coalesce(string_agg(m::text,'|' order by
 select 'user_roles', count(*), md5(coalesce(string_agg(u::text,'|' order by u.id),'')) from public.user_roles u union all
 select 'role_permissions', count(*), md5(coalesce(string_agg(r::text,'|' order by r.id),'')) from public.role_permissions r union all
 select 'auth.users', count(*), md5(coalesce(string_agg(a::text,'|' order by a.id),'')) from auth.users a union all
-""" + " union all\n".join(f"select '{t}', count(*), md5(coalesce(string_agg((to_jsonb(x)-'company_id')::text,'|' order by x.id),'')) from public.{t} x" for t in ["orders","items","staff","staff_pay","followups","production","advances","outlets","dispatches","purchases","notes","materials","payments"]) + " order by 1;"
+""" + " union all\n".join(f"select '{t}', count(*), md5(coalesce(string_agg((to_jsonb(x)-'company_id'-'salary')::text,'|' order by x.id),'')) from public.{t} x" for t in ["orders","items","staff","staff_pay","followups","production","advances","outlets","dispatches","purchases","notes","materials","payments"]) + " order by 1;"
 rc,before,e=psql("mig_data",snap_sql); assert rc==0,e
+SAL_BEFORE=psql("mig_data","select string_agg(name||':'||salary::text,',' order by name) from public.staff;")[1].strip()
 rc,o,e=psql("mig_data","",extra=("-f",MIG)); print("migration exit", rc, e[-300:] if rc else "")
 rc,after,e=psql("mig_data",snap_sql); assert rc==0,e
+SAL_AFTER=psql("mig_data","select string_agg(s.name||':'||ss.salary::text,',' order by s.name) from public.staff s join public.staff_salary ss on ss.staff_id=s.id;")[1].strip()
+LEFT=psql("mig_data","select count(salary) from public.staff;")[1].strip()
+print("SALARY moved intact into staff_salary:", SAL_BEFORE==SAL_AFTER, SAL_BEFORE, "| non-null staff.salary left:", LEFT)
+assert SAL_BEFORE==SAL_AFTER and LEFT=="0"
 print("BEFORE==AFTER (row counts + md5 of every pre-existing row, ignoring the added company_id column):", before==after)
 if before!=after:
     import difflib; print("\n".join(difflib.unified_diff(before.splitlines(),after.splitlines(),lineterm="")))

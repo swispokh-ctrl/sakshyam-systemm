@@ -40,7 +40,7 @@ print(f"2. mapped tables with exactly the intended 4 module policies: {ok_tables
 # 3 unmapped tables: expected exact policies
 unm={tb:[x[0] for x in v] for tb,v in by.items() if tb not in MAP}
 for k in sorted(unm): print("   unmapped:",k,sorted(unm[k]))
-exp_unm={'companies':{'companies_admin_update','companies_member_select'},'company_members':{'members_view_self_or_admin'},'user_roles':{'user_roles_select_own'},
+exp_unm={'companies':{'companies_admin_update','companies_admin_select'},'company_members':{'members_view_self_or_admin'},'user_roles':{'user_roles_select_own'},
  'role_permissions':{'role_permissions_select_admin'},'member_permissions':{'member_permissions_select'},'permission_modules':{'permission_modules_read'},'audit_logs':{'audit_logs_admin_read'},
  'notifications':{'notifications_user_or_admin'},'documents':{'documents_admin_only'},'employees':{'employees_admin_only'}}
 for tb in ['cash_account_transactions','cash_accounts','chart_of_accounts','employee_salary_history','external_record_links','integration_sync_runs','journal_entries','journal_lines','tax_rates','payroll_entries','payroll_periods']: exp_unm[tb]={tb+'_admin_only'}
@@ -56,8 +56,8 @@ nonauth=q("select tablename||'.'||policyname||' '||roles::text from pg_policies 
 print("4c. policies not restricted to {authenticated}:", nonauth or "none")
 auth_all=q("select tablename||'.'||policyname from pg_policies where schemaname='public' and (policyname='auth_all' or policyname like 'rls\\_%')")
 print("4d. leftover auth_all / rls_* policies:", auth_all or "none")
-member=q("select tablename||'.'||policyname from pg_policies where schemaname='public' and (coalesce(qual,'') like '%is_company_member(%' or coalesce(with_check,'') like '%is_company_member(%') and tablename not in ('companies','notifications')")
-print("4e. bare-membership policies outside companies/notifications:", member or "none")
+member=q("select tablename||'.'||policyname from pg_policies where schemaname='public' and (coalesce(qual,'') like '%is_company_member(%' or coalesce(with_check,'') like '%is_company_member(%') and tablename not in ('notifications')")
+print("4e. bare-membership policies outside notifications:", member or "none")
 for x,n in [(perm,'literal-true'),(nul,'null-expr'),(nonauth,'non-auth-role'),(auth_all,'auth_all'),(member,'bare-member')]:
     if x: bad.append(n)
 # 5 grants

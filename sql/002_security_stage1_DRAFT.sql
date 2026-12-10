@@ -8,6 +8,9 @@
 -- Scope: (1) user_roles self-promotion, (2) owner-controlled membership + module permissions
 --        (owner / admin / per-user module grants), (3) company-scoped, permission-checked RLS for
 --        legacy + company tables, (4) anon/over-broad grants.
+-- Hardening rev 2: owner DELETE/TRUNCATE/cascade guard + private.decommission_company(); salary moved out of
+--        the 'staff' module into public.staff_salary (module 'staff_pay'); companies row (PAN/phone/email/address)
+--        admin-only with public.company_profile() for members; migration-role ownership pre-flight.
 -- Guarantees: no table is dropped or recreated; no existing row in companies,
 --        company_members or user_roles is modified; no USING(true)/WITH CHECK(true).
 -- The whole file is one transaction: any failed pre-flight or post-check rolls everything back.
@@ -33,7 +36,19 @@ declare
   v_rows bigint := 0;
   v_n bigint;
   t text;
+  v_bad text;
 begin
+  -- the migration role must own (or be a member of the owner role of) every table it alters / re-polices
+  select string_agg(n.nspname || '.' || c.relname || ' (owner ' || pg_get_userbyid(c.relowner) || ')', ', ' order by c.relname)
+    into v_bad
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname in ('public', 'private')
+     and c.relkind in ('r', 'p')
+     and not pg_has_role(current_user, c.relowner, 'USAGE');
+  if v_bad is not null then
+    raise exception 'preflight failed: migration role % does not own (or belong to the owner role of): %', current_user, v_bad;
+  end if;
+
   if not exists (select 1 from public.company_members where role = 'owner' and is_active) then
     raise exception 'preflight failed: no active owner exists';
   end if;
@@ -152,8 +167,11 @@ create unique index if not exists company_members_one_owner
   on public.company_members (company_id) where role = 'owner';
 
 -- Defence in depth, independent of grants/RLS/RPCs: the owner row can never be demoted,
--- deactivated or re-pointed. A deliberate ownership transfer is a platform-admin operation
--- (disable this trigger, change, re-enable) and is out of scope for the app.
+-- deactivated, re-pointed or DELETED (directly, or through ON DELETE CASCADE from companies / auth.users),
+-- and company_members can never be TRUNCATEd (incl. TRUNCATE ... CASCADE from companies / auth.users).
+-- The only legitimate removal of an owner row is private.decommission_company() (section 3c), which retires
+-- the WHOLE company and marks the transaction with app.decommission_company = <company id>.
+-- A deliberate ownership transfer remains a platform-admin operation (disable trigger, change, re-enable).
 create or replace function private.guard_owner_membership()
 returns trigger
 language plpgsql
@@ -161,6 +179,13 @@ security definer
 set search_path = ''
 as $$
 begin
+  if tg_op = 'DELETE' then
+    if old.role = 'owner'
+       and coalesce(current_setting('app.decommission_company', true), '') <> old.company_id::text then
+      raise exception 'the owner membership cannot be deleted (company decommission is the only supported path)' using errcode = '42501';
+    end if;
+    return old;
+  end if;
   if old.role = 'owner'
      and (new.role <> 'owner' or not new.is_active
           or new.user_id <> old.user_id or new.company_id <> old.company_id) then
@@ -172,8 +197,24 @@ revoke all on function private.guard_owner_membership() from public, anon, authe
 
 drop trigger if exists guard_owner_membership on public.company_members;
 create trigger guard_owner_membership
-  before update on public.company_members
+  before update or delete on public.company_members
   for each row execute function private.guard_owner_membership();
+
+create or replace function private.guard_membership_truncate()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  raise exception 'company_members cannot be truncated' using errcode = '42501';
+end $$;
+revoke all on function private.guard_membership_truncate() from public, anon, authenticated;
+
+drop trigger if exists guard_membership_truncate on public.company_members;
+create trigger guard_membership_truncate
+  before truncate on public.company_members
+  for each statement execute function private.guard_membership_truncate();
 
 -- Shared gate for every management RPC: caller must be the ACTIVE OWNER of that company.
 create or replace function private.assert_owner(p_company_id uuid)
@@ -574,6 +615,153 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
+-- 3b. Salary separation. The ordinary 'staff' module (directory) must never expose salary.
+--     Salary lives in public.staff_salary under the restricted 'staff_pay' module (owner/admin by default).
+--     If public.staff.salary exists: existing values are MOVED to staff_salary (no value is lost), the column is
+--     set to NULL, and a trigger keeps it NULL forever: a write that carries a salary is routed into
+--     staff_salary and only succeeds for callers holding staff_pay create/update.
+--     (Column existence/type in production is unverified: everything below is dynamic. Pre-flight file checks it.)
+--     APP IMPACT: the staff screen shows a blank salary until the app reads staff_salary (later stage).
+-- ---------------------------------------------------------------------
+do $$
+declare
+  v_idtype text;
+  v_has_salary boolean;
+begin
+  select format_type(a.atttypid, a.atttypmod) into v_idtype
+    from pg_attribute a
+   where a.attrelid = 'public.staff'::regclass and a.attname = 'id' and not a.attisdropped;
+  if v_idtype is null then
+    raise exception 'preflight failed: public.staff has no id column';
+  end if;
+
+  create unique index if not exists staff_id_company_id_uidx on public.staff (id, company_id);
+
+  execute format($t$create table if not exists public.staff_salary (
+      id         uuid primary key default gen_random_uuid(),
+      staff_id   %s not null unique,
+      company_id uuid not null references public.companies(id) on delete restrict,
+      salary     numeric not null,
+      updated_at timestamptz not null default now(),
+      constraint staff_salary_staff_fk foreign key (staff_id, company_id)
+        references public.staff (id, company_id) on delete cascade)$t$, v_idtype);
+  create index if not exists staff_salary_company_id_idx on public.staff_salary (company_id);
+  alter table public.staff_salary enable row level security;
+  grant select, insert, update, delete on table public.staff_salary to authenticated;
+
+  select exists (select 1 from pg_attribute a
+                  where a.attrelid = 'public.staff'::regclass and a.attname = 'salary' and not a.attisdropped)
+    into v_has_salary;
+
+  if v_has_salary then
+    execute $m$insert into public.staff_salary (staff_id, company_id, salary)
+               select id, company_id, salary from public.staff where salary is not null
+               on conflict (staff_id) do update set salary = excluded.salary, updated_at = now()$m$;
+    execute 'update public.staff set salary = null where salary is not null';
+  end if;
+end $$;
+
+create or replace function private.route_staff_salary()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.salary is not null then
+    if not private.has_permission(new.company_id, 'staff_pay', case when tg_op = 'INSERT' then 'create' else 'update' end) then
+      raise exception 'salary can only be set by users with the staff_pay permission' using errcode = '42501';
+    end if;
+    insert into public.staff_salary (staff_id, company_id, salary)
+      values (new.id, new.company_id, new.salary)
+      on conflict (staff_id) do update set salary = excluded.salary, updated_at = now();
+    update public.staff set salary = null where id = new.id;
+  end if;
+  return null;
+end $$;
+revoke all on function private.route_staff_salary() from public, anon, authenticated;
+
+do $$
+begin
+  if exists (select 1 from pg_attribute a
+              where a.attrelid = 'public.staff'::regclass and a.attname = 'salary' and not a.attisdropped) then
+    drop trigger if exists route_staff_salary on public.staff;
+    create trigger route_staff_salary after insert or update of salary on public.staff
+      for each row execute function private.route_staff_salary();
+  end if;
+end $$;
+
+drop trigger if exists audit_staff_salary on public.staff_salary;
+create trigger audit_staff_salary after insert or update or delete on public.staff_salary
+  for each row execute function private.write_audit_log();
+
+-- ---------------------------------------------------------------------
+-- 3c. Company lifecycle: the only supported way to remove a company (and its owner row).
+--     Platform-only (postgres / service role via SQL): NOT executable by anon or authenticated.
+--     Requires the confirmation text 'DECOMMISSION <company id>'. Deletes company-scoped rows of the legacy tables
+--     (their company_id FK is RESTRICT), then the company (cascading ERP tables, members, permissions, audit rows).
+--     The ERP audit triggers are disabled for the duration (they would otherwise insert audit rows that point at the
+--     company being deleted: this already fails at baseline for any company that has audited rows) and are restored
+--     before the function returns; any error rolls back the whole transaction, including the trigger state.
+-- ---------------------------------------------------------------------
+create or replace function private.decommission_company(p_company_id uuid, p_confirm text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_trg record;
+  t text;
+begin
+  if p_confirm is distinct from ('DECOMMISSION ' || p_company_id::text) then
+    raise exception 'confirmation text must be: DECOMMISSION %', p_company_id using errcode = '22023';
+  end if;
+  if not exists (select 1 from public.companies where id = p_company_id) then
+    raise exception 'company % does not exist', p_company_id using errcode = 'P0002';
+  end if;
+
+  perform set_config('app.decommission_company', p_company_id::text, true);
+
+  -- audit triggers write rows that reference the company being deleted
+  for v_trg in
+    select c.oid::regclass as tbl, g.tgname
+      from pg_trigger g
+      join pg_class c on c.oid = g.tgrelid
+      join pg_namespace n on n.oid = c.relnamespace
+     where not g.tgisinternal and g.tgenabled <> 'D' and n.nspname = 'public'
+       and g.tgfoid = 'private.write_audit_log()'::regprocedure
+  loop
+    execute format('alter table %s disable trigger %I', v_trg.tbl, v_trg.tgname);
+  end loop;
+
+  if to_regclass('public.staff_pay') is not null then
+    delete from public.staff_pay sp using public.staff s
+     where sp.staff_id = s.id and s.company_id = p_company_id;
+  end if;
+  foreach t in array array['staff_salary','followups','production','advances','outlets','dispatches','purchases','notes','orders','items','staff'] loop
+    if to_regclass(format('public.%I', t)) is not null then
+      execute format('delete from public.%I where company_id = $1', t) using p_company_id;
+    end if;
+  end loop;
+
+  delete from public.companies where id = p_company_id;   -- cascades members (owner row allowed by the flag), permissions, ERP rows
+
+  for v_trg in
+    select c.oid::regclass as tbl, g.tgname
+      from pg_trigger g
+      join pg_class c on c.oid = g.tgrelid
+      join pg_namespace n on n.oid = c.relnamespace
+     where not g.tgisinternal and g.tgenabled = 'D' and n.nspname = 'public'
+       and g.tgfoid = 'private.write_audit_log()'::regprocedure
+  loop
+    execute format('alter table %s enable trigger %I', v_trg.tbl, v_trg.tgname);
+  end loop;
+  perform set_config('app.decommission_company', '', true);
+end $$;
+revoke all on function private.decommission_company(uuid, text) from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------
 -- 4. Module-permission RLS (create new policies; every old policy on these tables is removed)
 --    Each mapped table gets 4 policies (select/insert/update/delete) that call
 --    private.has_permission(company_id, <module>, view|create|update|delete).
@@ -604,7 +792,9 @@ insert into _stage1_map (tbl, module) values
   ('employee_leave_requests','staff'),
   ('employee_advances','advances'),
   ('expenses','expenses'),
-  ('invoices','payments'), ('invoice_items','payments'), ('payment_allocations','payments');
+  ('invoices','payments'), ('invoice_items','payments'), ('payment_allocations','payments'),
+  -- salary (section 3b): restricted module, NOT 'staff'
+  ('staff_salary','staff_pay');
 
 do $$
 declare
@@ -690,7 +880,29 @@ $$;
 -- Unchanged by design (already admin-only, no app module): cash_accounts, cash_account_transactions,
 -- chart_of_accounts, journal_entries, journal_lines, tax_rates, payroll_entries, payroll_periods,
 -- employee_salary_history, external_record_links, integration_sync_runs.
--- Unchanged (not a data module): companies (members read, admin update), notifications (own rows or admin).
+-- Unchanged (not a data module): notifications (own rows or admin).
+
+-- companies: the row holds PAN / phone / email / address / legal name. Only owner/admin may read or update it.
+-- Ordinary members need just the display name, currency and timezone: public.company_profile() returns exactly that.
+drop policy if exists companies_member_select on public.companies;
+drop policy if exists companies_admin_select on public.companies;
+create policy companies_admin_select on public.companies for select to authenticated
+  using (private.is_company_admin(id));
+
+create or replace function public.company_profile(p_company_id uuid)
+returns table (id uuid, name text, currency_code text, timezone text)
+language sql
+stable
+security definer
+set search_path = 'public', 'private'
+as $$
+  select c.id, c.name, c.currency_code, c.timezone
+    from public.companies c
+   where c.id = p_company_id
+     and private.is_company_member(p_company_id);
+$$;
+revoke all on function public.company_profile(uuid) from public, anon;
+grant execute on function public.company_profile(uuid) to authenticated;
 
 -- employees_admin_only is defined TO public (so it is evaluated for anon too); narrow it to signed-in users.
 -- Same USING/WITH CHECK expressions; only the role list changes.
@@ -728,6 +940,7 @@ do $$
 declare
   pre record;
   v_bad text;
+  v_n bigint;
 begin
   select * into pre from _stage1_pre;
 
@@ -771,14 +984,38 @@ begin
     raise exception 'post-check failed: unexpected policy set on: %', v_bad;
   end if;
 
-  -- bare "any member" access survives only where intended (company row, own notifications, module catalog)
+  -- bare "any member" access survives only where intended (own notifications)
   select string_agg(tablename || '.' || policyname, ', ') into v_bad
     from pg_policies
    where schemaname = 'public'
      and (coalesce(qual, '') like '%is_company_member(%' or coalesce(with_check, '') like '%is_company_member(%')
-     and tablename not in ('companies', 'notifications');
+     and tablename not in ('notifications');
   if v_bad is not null then
     raise exception 'post-check failed: member-wide policies remain: %', v_bad;
+  end if;
+
+  -- hardening rev 2 checks
+  if (select count(*) from pg_trigger g where g.tgrelid = 'public.company_members'::regclass and not g.tgisinternal
+         and g.tgname = 'guard_owner_membership' and g.tgenabled = 'O' and (g.tgtype & 8) <> 0 and (g.tgtype & 16) <> 0) <> 1
+     or (select count(*) from pg_trigger g where g.tgrelid = 'public.company_members'::regclass and not g.tgisinternal
+         and g.tgname = 'guard_membership_truncate' and g.tgenabled = 'O' and (g.tgtype & 32) <> 0) <> 1 then
+    raise exception 'post-check failed: owner DELETE/TRUNCATE guards are missing or disabled';
+  end if;
+  if has_function_privilege('authenticated', 'private.decommission_company(uuid,text)', 'EXECUTE')
+     or has_function_privilege('anon', 'private.decommission_company(uuid,text)', 'EXECUTE') then
+    raise exception 'post-check failed: decommission_company is client-executable';
+  end if;
+  if exists (select 1 from pg_attribute a
+              where a.attrelid = 'public.staff'::regclass and a.attname = 'salary' and not a.attisdropped) then
+    execute 'select count(*) from public.staff where salary is not null' into v_n;
+    if v_n > 0 then
+      raise exception 'post-check failed: staff.salary still holds values';
+    end if;
+  end if;
+  if exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'companies' and policyname = 'companies_member_select')
+     or has_function_privilege('anon', 'public.company_profile(uuid)', 'EXECUTE')
+     or not has_function_privilege('authenticated', 'public.company_profile(uuid)', 'EXECUTE') then
+    raise exception 'post-check failed: companies exposure / company_profile privileges are wrong';
   end if;
 
   -- anon holds nothing
